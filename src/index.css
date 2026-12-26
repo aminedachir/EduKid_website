@@ -1,0 +1,15 @@
+@tailwind base;@tailwind components;@tailwind utilities;
+@layer base{body{@apply font-sans font-light text-slate-700 bg-white}h1,h2,h3{@apply font-display font-extrabold text-navy-dark leading-tight}h1{@apply text-4xl md:text-6xl}h2{@apply text-3xl md:text-4xl}h3{@apply text-xl}:focus-visible{@apply outline outline-4 outline-offset-2 outline-leaf}}
+@layer components{.wrap{@apply mx-auto max-w-6xl px-5}.section{@apply py-16 md:py-24}.btn{@apply inline-flex items-center justify-center rounded-full bg-leaf px-6 py-3 font-semibold text-white transition hover:bg-leaf-dark}.btn-alt{@apply bg-navy-soft text-navy hover:bg-white}.field{@apply mt-1 w-full rounded-xl border border-slate-300 px-4 py-3}}
+@layer components{
+.btn{@apply shadow-lg shadow-leaf/30 duration-300 hover:-translate-y-1}
+.btn-alt{@apply border border-navy/15 bg-white shadow-navy/10}
+.dots{background-image:radial-gradient(#0F4C8A22 1.5px,transparent 1.5px);background-size:26px 26px}
+.float{animation:float 6s ease-in-out infinite}
+}
+@keyframes float{50%{transform:translateY(-12px)}}
+@media(prefers-reduced-motion:reduce){.float{animation:none}}
+@layer components{
+.btn{@apply shadow-[0_5px_0_#075238] hover:-translate-y-0.5 hover:shadow-[0_7px_0_#075238] active:translate-y-1 active:shadow-none}
+.btn-alt{@apply shadow-[0_5px_0_#c3d6ea] hover:shadow-[0_7px_0_#c3d6ea]}
+}
