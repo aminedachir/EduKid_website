@@ -1,0 +1,34 @@
+from pathlib import Path
+
+from flask import Flask
+from flask_cors import CORS
+
+from . import models  # noqa: F401  (registers the tables)
+from .api.admin import admin_bp
+from .api.auth import auth_bp
+from .api.health import health_bp
+from .api.hospital import hospital_bp
+from .config import load_config
+from .extensions import db, jwt, migrate
+
+
+def create_app(overrides: dict | None = None) -> Flask:
+    app = Flask(__name__, instance_relative_config=True)
+    app.config.from_mapping(load_config())
+    if overrides:
+        app.config.update(overrides)
+    if len(app.config["JWT_SECRET_KEY"]) < 32:
+        raise RuntimeError("Set JWT_SECRET_KEY (at least 32 characters); see .env.example")
+
+    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+
+    db.init_app(app)
+    migrate.init_app(app, db)
+    jwt.init_app(app)
+    CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
+
+    app.register_blueprint(health_bp, url_prefix="/api/v1")
+    app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
+    app.register_blueprint(admin_bp, url_prefix="/api/v1/admin")
+    app.register_blueprint(hospital_bp, url_prefix="/api/v1/hospital")
+    return app
