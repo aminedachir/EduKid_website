@@ -33,10 +33,12 @@ SUBJECTS = "f2c6a8d14b97"  # before the French subject
 FRENCH = "c4e9b7a15d32"  # before teacher subject assignments
 ASSIGNMENTS = "a9d3e5f17c84"  # before lessons
 LESSONS = "b7e2c4a91d36"  # before lesson content and resources
-TARGET = "c8f3a5d27e19"
+LESSON_CONTENT = "c8f3a5d27e19"  # before lesson progress
+TARGET = "d2a7f4c91b36"
 NEW_TABLES = {"platform_settings", "user_preferences", "study_groups",
               "subjects", "subject_levels",
-              "teacher_subject_assignments", "lessons", "lesson_resources"}  # may be added
+              "teacher_subject_assignments", "lessons", "lesson_resources",
+              "lesson_progress"}  # may be added
 # The only rows an upgrade may write: the French subject and its levels.
 SEEDED_TABLES = {"subjects", "subject_levels"}
 FRENCH_KEYS = ("french", "francais")
@@ -116,7 +118,7 @@ def verify(before_path, after_path):
         raise Failed(f"Tables differ: {sorted(set(before) ^ set(after))}")
     # French is written only when upgrading from before its migration. Later, the
     # administrator may have renamed it or changed its levels: nothing may change.
-    seeding = revision(before_path) not in (FRENCH, ASSIGNMENTS, LESSONS)
+    seeding = revision(before_path) not in (FRENCH, ASSIGNMENTS, LESSONS, LESSON_CONTENT)
     if seeding:
         verify_french(before, after)
     for table, rows in before.items():
@@ -199,7 +201,7 @@ def run(path, apply):
         print("Already up to date.")
         return
     accepted = (BEFORE, PREVIOUS, SETTINGS, CONSENT, HOSPITAL_TEACHERS, GROUPS, SUBJECTS,
-                FRENCH, ASSIGNMENTS, LESSONS)
+                FRENCH, ASSIGNMENTS, LESSONS, LESSON_CONTENT)
     if current not in accepted:
         raise Failed(f"Expected one of the revisions {', '.join(accepted)}, found {current}")
 

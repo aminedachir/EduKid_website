@@ -33,6 +33,7 @@ type Load=(resourceId:number,signal?:AbortSignal)=>Promise<Blob>;
 function Picture({resource,load}:{resource:Resource;load:Load}){
   const [source,setSource]=useState('');
   const [failed,setFailed]=useState(false);
+  const [attempt,setAttempt]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
     let url='';
@@ -41,15 +42,19 @@ function Picture({resource,load}:{resource:Resource;load:Load}){
       .then(blob=>{if(!controller.signal.aborted){url=URL.createObjectURL(blob);setSource(url)}})
       .catch(()=>{if(!controller.signal.aborted)setFailed(true)});
     return()=>{controller.abort();if(url)URL.revokeObjectURL(url)};
-  },[resource.id]);
-  if(failed)return <p role="alert" className="!text-red-700">Impossible d’afficher cette image.</p>;
+  },[resource.id,attempt]);
+  if(failed)return <div><p role="alert" className="!text-red-700">Impossible d’afficher cette image.</p>
+    <button type="button" className={`${action} mt-2`} onClick={()=>setAttempt(n=>n+1)}>Réessayer</button></div>;
   if(!source)return <div role="status" className="h-40 animate-pulse rounded-2xl bg-navy-soft motion-reduce:animate-none"><span className="sr-only">Chargement de l’image…</span></div>;
-  return <img src={source} alt={resource.name} className="max-h-[28rem] max-w-full rounded-2xl"/>;
+  return <img src={source} alt={resource.name} className="h-auto max-h-[28rem] w-auto max-w-full rounded-2xl"/>;
 }
 
-const action='inline-flex min-h-[2.75rem] items-center gap-2 rounded-full bg-navy-soft px-5 font-semibold text-navy disabled:opacity-60';
+const action='inline-flex min-h-[2.75rem] w-full items-center justify-center gap-2 sm:w-auto rounded-full bg-navy-soft px-5 font-semibold text-navy disabled:opacity-60';
 
-function ResourceItem({resource,load}:{resource:Resource;load:Load}){
+// A child reads the name of the site rather than a long address.
+function site(url:string){try{return new URL(url).hostname}catch{return url}}
+
+function ResourceItem({resource,load,learner}:{resource:Resource;load:Load;learner?:boolean}){
   const [busy,setBusy]=useState(false);
   const [failed,setFailed]=useState(false);
   const {label,icon:Icon}=KINDS[resource.kind];
@@ -63,33 +68,40 @@ function ResourceItem({resource,load}:{resource:Resource;load:Load}){
     }catch{setFailed(true)}
     setBusy(false);
   }
-  return(<li className="grid gap-3 rounded-2xl border border-navy/10 p-4">
+  return(<li className="grid grid-cols-1 gap-3 rounded-2xl border border-navy/10 p-4">
     <div className="flex items-start gap-3"><Icon aria-hidden className="shrink-0 text-leaf-dark"/>
       <div className="min-w-0"><p className="break-words font-semibold !text-navy-dark">{resource.name}</p>
         <p className="text-sm text-slate-500">{label}{resource.size!==null&&`, ${formatSize(resource.size)}`}</p></div></div>
     {resource.kind==='image'?<Picture resource={resource} load={load}/>
-    :resource.kind==='pdf'?<div><button type="button" className={action} disabled={busy} onClick={download}>
+    :resource.kind==='pdf'?<div><button type="button" className={action} disabled={busy} aria-label={`${busy?'Téléchargement…':'Télécharger le PDF'} : ${resource.name}`} onClick={download}>
       <Download aria-hidden size={18}/>{busy?'Téléchargement…':'Télécharger le PDF'}</button></div>
-    :<div className="min-w-0"><a href={resource.url!} target="_blank" rel="noopener noreferrer" className={action}>
+    :!/^https?:\/\//i.test(resource.url??'')?<p className="text-sm text-slate-500">Cette ressource n’est pas disponible.</p>
+    :<div className="min-w-0"><a href={resource.url!} target="_blank" rel="noopener noreferrer" className={action}
+      aria-label={`${resource.kind==='video'?'Regarder la vidéo':'Ouvrir le lien'} : ${resource.name} (nouvel onglet)`}>
       <ExternalLink aria-hidden size={18}/>{resource.kind==='video'?'Regarder la vidéo':'Ouvrir le lien'}</a>
-      <p className="mt-1 break-all text-sm text-slate-500">{resource.url}</p></div>}
-    {failed&&<p role="alert" className="text-sm !text-red-700">Le téléchargement a échoué. Réessayez.</p>}
+      <p className="mt-1 break-all text-sm text-slate-500">{learner?`${site(resource.url!)}, dans un nouvel onglet`:resource.url}</p></div>}
+    {failed&&<p role="alert" className="text-sm !text-red-700">Le téléchargement a échoué.</p>}
   </li>);
 }
 
-/** The lesson as a learner reads it. No management controls: Phase 8 can reuse it. */
-export default function LessonView({lesson,blocks,resources,load}:{lesson:Lesson;blocks:Block[];resources:Resource[];load:Load}){
-  return(<article className="mx-auto w-full max-w-3xl break-words rounded-3xl border border-navy/10 bg-white p-5 text-lg sm:p-8">
-    <p className="text-sm font-semibold text-leaf-dark">{lesson.subject.name}, {levelLabel(lesson.school_cycle,lesson.school_grade)}</p>
+// Children receive no subject or level, so that line is optional.
+type Shown=Pick<Lesson,'title'|'description'>&Partial<Pick<Lesson,'subject'|'school_cycle'|'school_grade'>>;
+
+/** The lesson as a learner reads it. No management controls. */
+export default function LessonView({lesson,blocks,resources,load,learner,emptyText='Cette leçon n’a pas encore de contenu.'}:
+  {lesson:Shown;blocks:Block[];resources:Resource[];load:Load;learner?:boolean;emptyText?:string}){
+  return(<article className="mx-auto w-full max-w-3xl rounded-3xl [overflow-wrap:anywhere] border border-navy/10 bg-white p-5 text-lg leading-relaxed sm:p-8">
+    {lesson.subject&&lesson.school_cycle&&lesson.school_grade&&
+      <p className="text-sm font-semibold text-leaf-dark">{lesson.subject.name}, {levelLabel(lesson.school_cycle,lesson.school_grade)}</p>}
     <h1 className="mt-1 !text-3xl">{lesson.title}</h1>
     {lesson.description&&<p className="mt-3 whitespace-pre-line text-slate-500">{lesson.description}</p>}
-    <div className="mt-6 grid gap-4">
+    <div className="mt-6 grid grid-cols-1 gap-4">
       {blocks.length?blocks.map((block,index)=><Content key={index} block={block}/>)
-        :<p className="text-base text-slate-500">Cette leçon n’a pas encore de contenu.</p>}
+        :<p className="text-base text-slate-500">{emptyText}</p>}
     </div>
     {resources.length>0&&<section aria-label="Ressources" className="mt-8 border-t border-navy/10 pt-6 text-base">
       <h2 className="!text-2xl">Ressources</h2>
-      <ul className="mt-4 grid gap-3">{resources.map(resource=><ResourceItem key={resource.id} resource={resource} load={load}/>)}</ul>
+      <ul className="mt-4 grid grid-cols-1 gap-3">{resources.map(resource=><ResourceItem key={resource.id} resource={resource} load={load} learner={learner}/>)}</ul>
     </section>}
   </article>);
 }

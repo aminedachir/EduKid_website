@@ -27,7 +27,7 @@ export function groupError(error:unknown){
 
 /** Loads data again when key changes or after reload(). The last data stays while reloading. */
 export function useLoad<T>(load:(signal:AbortSignal)=>Promise<T>,key:string){
-  const [state,setState]=useState<{data?:T;failure?:'missing'|'error';loading:boolean}>({loading:true});
+  const [state,setState]=useState<{data?:T;failure?:'missing'|'error';error?:unknown;loading:boolean}>({loading:true});
   const [version,setVersion]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
@@ -35,7 +35,7 @@ export function useLoad<T>(load:(signal:AbortSignal)=>Promise<T>,key:string){
     load(controller.signal)
       .then(data=>{if(!controller.signal.aborted)setState({data,loading:false})})
       .catch(error=>{if(!controller.signal.aborted)
-        setState({failure:axios.isAxiosError(error)&&error.response?.status===404?'missing':'error',loading:false})});
+        setState({error,failure:axios.isAxiosError(error)&&error.response?.status===404?'missing':'error',loading:false})});
     return()=>controller.abort();
   },[key,version]);
   return {...state,reload:()=>setVersion(n=>n+1)};

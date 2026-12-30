@@ -14,3 +14,8 @@
 .btn-alt{@apply shadow-[0_5px_0_#c3d6ea] hover:shadow-[0_7px_0_#c3d6ea]}
 }
 .reduce-motion *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+/* French ruled school paper (Séyès), behind the child's welcome. */
+.seyes{background-color:#fff;background-image:linear-gradient(#0F4C8A14 1px,transparent 1px),linear-gradient(90deg,#0F4C8A0d 1px,transparent 1px);background-size:100% 12px,48px 100%}
+/* Child pages: darker green, so white button text stays easy to read (contrast above 4.5:1). */
+.child-space .btn:not(.btn-alt){background-color:#0A6B4A}
+.child-space .btn:not(.btn-alt):hover{background-color:#08573C}

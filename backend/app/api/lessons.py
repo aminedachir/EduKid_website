@@ -1,6 +1,7 @@
 """Lessons: written by teachers for what they are assigned, supervised by the administrator.
 
-Hospitals and children have no lesson route.
+Hospitals have no lesson route. Children read published lessons through
+child_lessons.py.
 
 A teacher reads all of their own lessons, but changes one only while assigned to
 its subject and level. The administrator manages every lesson; creating, moving

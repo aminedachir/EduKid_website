@@ -408,3 +408,29 @@ class LessonResource(db.Model):
     size = db.Column(db.Integer)
     data = db.deferred(db.Column(db.LargeBinary))
     created_at = timestamp()
+
+
+IN_PROGRESS, COMPLETED = "IN_PROGRESS", "COMPLETED"
+
+
+class LessonProgress(db.Model):
+    """One child's progress on one lesson. No row means the lesson is not started.
+
+    Kept when the lesson is no longer available to the child; it is only hidden.
+    """
+
+    __tablename__ = "lesson_progress"
+    __table_args__ = (
+        db.UniqueConstraint("child_id", "lesson_id"),
+        db.CheckConstraint(
+            "(status = 'IN_PROGRESS' AND completed_at IS NULL) OR "
+            "(status = 'COMPLETED' AND completed_at IS NOT NULL)", name="state"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    child_id = db.Column(db.Integer, db.ForeignKey("child_profiles.id"), nullable=False)
+    lesson_id = db.Column(db.Integer, db.ForeignKey("lessons.id"), nullable=False)
+    status = db.Column(db.String(11), nullable=False)
+    first_opened_at = timestamp()
+    completed_at = db.Column(db.DateTime(timezone=True))
+    updated_at = timestamp(onupdate=utcnow)

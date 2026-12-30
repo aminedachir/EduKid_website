@@ -7,16 +7,17 @@ export type Block=
   {type:'list';ordered:boolean;items:string[]};
 export type ResourceKind='pdf'|'image'|'video'|'link';
 export type Resource={id:number;kind:ResourceKind;name:string;url:string|null;mime_type:string|null;size:number|null};
-export type LessonContent={lesson:Lesson;blocks:Block[];resources:Resource[]};
+export type LessonContent<L=Lesson>={lesson:L;blocks:Block[];resources:Resource[]};
 
 const slow={timeout:120000}; // files take longer than the default allows
 
-/** The content routes of one lesson, for '/teacher/lessons' or '/admin/lessons'. */
-export function contentApi(base:string,id:number){
+/** The content routes of one lesson, for '/teacher/lessons', '/admin/lessons' or
+ *  '/child/lessons' (children only have `load` and `file`). */
+export function contentApi<L=Lesson>(base:string,id:number){
   const url=`${base}/${id}`;
   const resource=(resourceId:number)=>`${url}/resources/${resourceId}`;
   return {
-    load:async(signal:AbortSignal)=>(await api.get<LessonContent>(`${url}/content`,{signal})).data,
+    load:async(signal:AbortSignal)=>(await api.get<LessonContent<L>>(`${url}/content`,{signal})).data,
     save:async(blocks:Block[])=>(await api.put<LessonContent>(`${url}/content`,{blocks})).data,
     addFile:async(name:string,file:File)=>{
       const form=new FormData();
@@ -32,4 +33,4 @@ export function contentApi(base:string,id:number){
     file:async(resourceId:number,signal?:AbortSignal)=>
       (await api.get<Blob>(`${resource(resourceId)}/file`,{...slow,responseType:'blob',signal})).data};
 }
-export type ContentApi=ReturnType<typeof contentApi>;
+export type ContentApi=ReturnType<typeof contentApi<Lesson>>;

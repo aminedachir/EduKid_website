@@ -7,7 +7,8 @@ import Home from './pages/Home';
 import About from './pages/About';
 import Contact from './pages/Contact';
 import Login from './pages/Login';
-import Account from './pages/Account';
+import ChildDashboard from './pages/child/Dashboard';
+import ChildLesson from './pages/child/Lesson';
 import AdminLayout from './components/admin/AdminLayout';
 import {ADMIN_HOME,ADMIN_PAGES} from './components/admin/nav';
 import Overview from './pages/admin/Overview';
@@ -46,20 +47,22 @@ import ActiveHospitalOnly from './pages/teacher/ActiveHospitalOnly';
 import {AuthProvider} from './auth/AuthContext';
 import ProtectedRoute from './auth/ProtectedRoute';
 import {ROLES} from './auth/roles';
-import type {Role} from './api/client';
 import './index.css';
 
 function ScrollTop(){const {pathname}=useLocation();useEffect(()=>{window.scrollTo(0,0)},[pathname]);return null}
 
 // Public pages share the site navbar and footer; the admin dashboard has its own layout.
-const PublicLayout=()=><><Navbar/><main><Outlet/></main><Footer/></>;
+const PublicLayout=()=><><a href="#contenu" className="sr-only z-30 rounded-full bg-white px-5 py-3 font-semibold text-navy focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Aller au contenu</a>
+<Navbar/><main id="contenu" tabIndex={-1}><Outlet/></main><Footer/></>;
 
 createRoot(document.getElementById('root')!).render(
 <BrowserRouter><MotionConfig reducedMotion="user"><AuthProvider><ScrollTop/><Routes>
 <Route element={<PublicLayout/>}>
 <Route path="/" element={<Home/>}/><Route path="/a-propos" element={<About/>}/>
 <Route path="/contact" element={<Contact/>}/><Route path="/connexion" element={<Login/>}/>
-{(Object.keys(ROLES) as Role[]).filter(role=>role==='CHILD').map(role=><Route key={role} path={ROLES[role].path} element={<ProtectedRoute role={role}><Account/></ProtectedRoute>}/>)}
+<Route path={ROLES.CHILD.path} element={<ProtectedRoute role="CHILD"><ChildDashboard/></ProtectedRoute>}/>
+<Route path={`${ROLES.CHILD.path}/lecons/:lessonId`} element={<ProtectedRoute role="CHILD"><ChildLesson/></ProtectedRoute>}/>
+<Route path={`${ROLES.CHILD.path}/*`} element={<Navigate to={ROLES.CHILD.path} replace/>}/>
 <Route path="*" element={<Home/>}/>
 </Route>
 <Route path={ADMIN_HOME} element={<ProtectedRoute role="ADMIN"><AdminLayout/></ProtectedRoute>}>

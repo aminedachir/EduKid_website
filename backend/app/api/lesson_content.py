@@ -1,5 +1,7 @@
 """Lesson content and resources, for the owning teacher and the administrator.
 
+Children read them through child_lessons.py, which reuses the readers below.
+
 Content is a list of plain blocks, never HTML. Files are stored in the database and
 served only through these authenticated routes: they have no public address.
 Writing follows the lesson rules: never when archived, and a teacher must still
