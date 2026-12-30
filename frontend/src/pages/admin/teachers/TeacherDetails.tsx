@@ -4,6 +4,7 @@ import {getTeacher,Teacher} from '../../../api/teachers';
 import Modal,{secondaryButton} from '../../../components/admin/Modal';
 import StatusBadge from '../hospitals/StatusBadge';
 import {errorMessage} from './errors';
+import TeacherSubjects from '../assignments/TeacherSubjects';
 import {formatDate} from '../hospitals/format';
 
 export default function TeacherDetails({id,onClose,onEdit,onStatus}:{id:number;
@@ -35,6 +36,7 @@ export default function TeacherDetails({id,onClose,onEdit,onStatus}:{id:number;
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">{rows.map(([term,value])=><div key={term} className="min-w-0">
           <dt className="text-sm text-slate-500">{term}</dt><dd className="break-words font-semibold text-navy-dark">{value}</dd></div>)}</dl>
       </section>)}
+      <TeacherSubjects teacherId={teacher.id}/>
       <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-end">
         <button type="button" className={secondaryButton} onClick={()=>onStatus(teacher)}><Power aria-hidden size={18}/>{teacher.user.is_active?'Désactiver':'Activer'}</button>
         <button type="button" className="btn justify-center gap-2" onClick={()=>onEdit(teacher)}><Pencil aria-hidden size={18}/>Modifier</button>

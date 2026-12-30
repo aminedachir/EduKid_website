@@ -30,9 +30,13 @@ CONSENT = "d4a91f6b2c35"  # before teachers belong to a hospital
 HOSPITAL_TEACHERS = "e7b2c94a1f58"  # before study groups
 GROUPS = "a3f8c61d9e24"  # before subjects
 SUBJECTS = "f2c6a8d14b97"  # before the French subject
-TARGET = "c4e9b7a15d32"
+FRENCH = "c4e9b7a15d32"  # before teacher subject assignments
+ASSIGNMENTS = "a9d3e5f17c84"  # before lessons
+LESSONS = "b7e2c4a91d36"  # before lesson content and resources
+TARGET = "c8f3a5d27e19"
 NEW_TABLES = {"platform_settings", "user_preferences", "study_groups",
-              "subjects", "subject_levels"}  # may be added
+              "subjects", "subject_levels",
+              "teacher_subject_assignments", "lessons", "lesson_resources"}  # may be added
 # The only rows an upgrade may write: the French subject and its levels.
 SEEDED_TABLES = {"subjects", "subject_levels"}
 FRENCH_KEYS = ("french", "francais")
@@ -110,9 +114,13 @@ def verify(before_path, after_path):
     added = set(after) - set(before)
     if set(before) - set(after) or added - NEW_TABLES or any(after[t] for t in added - SEEDED_TABLES):
         raise Failed(f"Tables differ: {sorted(set(before) ^ set(after))}")
-    verify_french(before, after)
+    # French is written only when upgrading from before its migration. Later, the
+    # administrator may have renamed it or changed its levels: nothing may change.
+    seeding = revision(before_path) not in (FRENCH, ASSIGNMENTS, LESSONS)
+    if seeding:
+        verify_french(before, after)
     for table, rows in before.items():
-        if table in SEEDED_TABLES:
+        if seeding and table in SEEDED_TABLES:
             continue
         if len(rows) != len(after[table]):
             raise Failed(f"{table}: {len(rows)} rows before, {len(after[table])} after")
@@ -190,7 +198,8 @@ def run(path, apply):
     if current == TARGET:
         print("Already up to date.")
         return
-    accepted = (BEFORE, PREVIOUS, SETTINGS, CONSENT, HOSPITAL_TEACHERS, GROUPS, SUBJECTS)
+    accepted = (BEFORE, PREVIOUS, SETTINGS, CONSENT, HOSPITAL_TEACHERS, GROUPS, SUBJECTS,
+                FRENCH, ASSIGNMENTS, LESSONS)
     if current not in accepted:
         raise Failed(f"Expected one of the revisions {', '.join(accepted)}, found {current}")
 

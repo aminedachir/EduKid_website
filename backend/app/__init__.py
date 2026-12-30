@@ -5,10 +5,14 @@ from flask_cors import CORS
 
 from . import models  # noqa: F401  (registers the tables)
 from .api.admin import admin_bp
+from .api.assignments import (admin_assignments_bp, hospital_assignments_bp,
+                              teacher_assignments_bp)
 from .api.auth import auth_bp
+from .api import lesson_content  # noqa: F401  (adds routes to the lesson blueprints)
 from .api.health import health_bp
 from .api.hospital import hospital_bp
 from .api.hospital_groups import hospital_groups_bp
+from .api.lessons import admin_lessons_bp, teacher_lessons_bp
 from .api.settings import settings_bp
 from .api.subjects import subjects_bp
 from .api.teacher import teacher_bp
@@ -39,4 +43,9 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.register_blueprint(hospital_bp, url_prefix="/api/v1/hospital")
     app.register_blueprint(hospital_groups_bp, url_prefix="/api/v1/hospital")
     app.register_blueprint(teacher_bp, url_prefix="/api/v1/teacher")
+    app.register_blueprint(admin_assignments_bp, url_prefix="/api/v1/admin")
+    app.register_blueprint(hospital_assignments_bp, url_prefix="/api/v1/hospital")
+    app.register_blueprint(teacher_assignments_bp, url_prefix="/api/v1/teacher")
+    app.register_blueprint(admin_lessons_bp, url_prefix="/api/v1/admin")
+    app.register_blueprint(teacher_lessons_bp, url_prefix="/api/v1/teacher")
     return app

@@ -359,3 +359,71 @@ def test_safe_upgrade_accepts_completing_an_existing_french(old_app):
     db.session.execute(text("DELETE FROM subjects"))
     db.session.commit()
     db.session.remove()
+
+
+def test_assignments_upgrade_keeps_edited_french_and_downgrade_keeps_assignments(old_app):
+    upgrade(directory=MIGRATIONS, revision=safe_upgrade.FRENCH)
+    # The administrator has changed French since it was created.
+    db.session.execute(text("UPDATE teacher_profiles SET hospital_id = 1"))
+    db.session.execute(text("DELETE FROM subject_levels WHERE school_cycle = 'LYCEE'"))
+    db.session.execute(text("UPDATE subjects SET name = 'Langue', name_key = 'langue'"))
+    db.session.commit()
+    before = rows()
+    path = db.engine.url.database
+    db.session.remove()
+    if db.engine.dialect.name == "sqlite":
+        db.engine.dispose()
+        safe_upgrade.run(safe_upgrade.Path(path), apply=True)
+    else:
+        upgrade(directory=MIGRATIONS)
+    assert revision() == NEW
+    assert rows() == before
+    assert db.session.scalar(text("SELECT name FROM subjects")) == "Langue"
+    assert db.session.scalar(text("SELECT count(*) FROM subject_levels")) == 7
+    assert db.session.scalar(text("SELECT count(*) FROM teacher_subject_assignments")) == 0
+    db.session.execute(text(
+        "INSERT INTO teacher_subject_assignments (teacher_id, subject_id, school_cycle, "
+        "school_grade) SELECT 1, id, 'CEM', 1 FROM subjects"))
+    db.session.commit()
+    db.session.remove()
+    with pytest.raises(SystemExit):
+        downgrade(directory=MIGRATIONS, revision=safe_upgrade.FRENCH)
+    assert revision() == NEW
+    for table in ("teacher_subject_assignments", "subject_levels", "subjects"):
+        db.session.execute(text(f"DELETE FROM {table}"))
+    db.session.execute(text("UPDATE teacher_profiles SET hospital_id = NULL"))
+    db.session.commit()
+    db.session.remove()
+
+
+def test_upgrade_to_lessons_leaves_an_edited_french_alone(old_app):
+    """The release before lessons: the administrator may have changed French since."""
+    upgrade(directory=MIGRATIONS, revision=safe_upgrade.ASSIGNMENTS)
+    db.session.execute(text("UPDATE subjects SET name = 'Langue', name_key = 'langue'"))
+    db.session.execute(text("DELETE FROM subject_levels WHERE school_cycle = 'LYCEE'"))
+    db.session.commit()
+    before, path = rows(), db.engine.url.database
+    db.session.remove()
+    if db.engine.dialect.name == "sqlite":
+        db.engine.dispose()
+        safe_upgrade.run(safe_upgrade.Path(path), apply=True)
+    else:
+        upgrade(directory=MIGRATIONS)
+    assert revision() == NEW
+    assert rows() == before
+    assert db.session.scalar(text("SELECT name FROM subjects")) == "Langue"
+    assert db.session.scalar(text("SELECT count(*) FROM subject_levels")) == 7
+    assert db.session.scalar(text("SELECT count(*) FROM lessons")) == 0
+    db.session.execute(text(
+        "INSERT INTO lessons (teacher_id, subject_id, school_cycle, school_grade, title) "
+        "SELECT 1, id, 'CEM', 1, 'x' FROM subjects"))
+    db.session.commit()
+    db.session.remove()
+    with pytest.raises(SystemExit):
+        downgrade(directory=MIGRATIONS, revision=safe_upgrade.ASSIGNMENTS)
+    assert revision() == NEW
+    for table in ("lessons", "subject_levels", "subjects"):
+        db.session.execute(text(f"DELETE FROM {table}"))
+    db.session.execute(text("UPDATE teacher_profiles SET hospital_id = NULL"))
+    db.session.commit()
+    db.session.remove()

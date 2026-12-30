@@ -316,3 +316,95 @@ class SubjectLevel(db.Model):
     subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"), primary_key=True)
     school_cycle = db.Column(db.String(10), primary_key=True)
     school_grade = db.Column(db.Integer, primary_key=True, autoincrement=False)
+
+
+class TeacherSubjectAssignment(db.Model):
+    """A teacher teaches one subject at one school level.
+
+    Independent of study groups. Kept when the teacher, the hospital or the
+    subject is deactivated, or the subject loses the level: whether it is usable
+    is computed when it is read, never stored. There is deliberately no foreign
+    key to subject_levels, so that the administrator can still edit levels.
+    """
+
+    __tablename__ = "teacher_subject_assignments"
+    __table_args__ = (
+        db.UniqueConstraint("teacher_id", "subject_id", "school_cycle", "school_grade",
+                            name="uq_teacher_subject_assignments_target"),
+        db.CheckConstraint(SCHOOL_LEVEL_CHECK, name="school_grade"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("teacher_profiles.id"), nullable=False)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"), nullable=False, index=True)
+    school_cycle = db.Column(db.String(10), nullable=False)
+    school_grade = db.Column(db.Integer, nullable=False)
+    created_at = timestamp()
+    updated_at = timestamp(onupdate=utcnow)
+
+    teacher = db.relationship("TeacherProfile", viewonly=True)
+    subject = db.relationship("Subject", viewonly=True)
+
+
+LESSON_STATUSES = ("draft", "published", "archived")
+
+
+class Lesson(db.Model):
+    """A lesson written by one teacher for one subject at one school level.
+
+    No hospital column: like assignments, a lesson follows its teacher. No foreign
+    key to the assignment either, so removing an assignment keeps the lessons.
+    Archived, never deleted.
+    """
+
+    __tablename__ = "lessons"
+    __table_args__ = (
+        db.CheckConstraint(SCHOOL_LEVEL_CHECK, name="school_grade"),
+        db.CheckConstraint("status IN ('draft','published','archived')", name="status"),
+        db.CheckConstraint("display_order >= 0", name="display_order"),
+        db.Index("ix_lessons_teacher_target", "teacher_id", "subject_id", "school_cycle",
+                 "school_grade"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("teacher_profiles.id"), nullable=False)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"), nullable=False, index=True)
+    school_cycle = db.Column(db.String(10), nullable=False)
+    school_grade = db.Column(db.Integer, nullable=False)
+    title = db.Column(db.String(150), nullable=False)
+    description = db.Column(db.String(2000))
+    status = db.Column(db.String(10), nullable=False, default="draft", server_default="draft")
+    display_order = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    created_at = timestamp()
+    updated_at = timestamp(onupdate=utcnow)
+
+    # Validated blocks (see api/lesson_content.py). Deferred: lists never load it.
+    content = db.deferred(db.Column(db.JSON(none_as_null=True)))
+
+    teacher = db.relationship("TeacherProfile", viewonly=True)
+    subject = db.relationship("Subject", viewonly=True)
+
+
+RESOURCE_FILE_KINDS = ("pdf", "image")
+RESOURCE_LINK_KINDS = ("video", "link")
+
+
+class LessonResource(db.Model):
+    """A file (kept in the database) or an external link attached to a lesson."""
+
+    __tablename__ = "lesson_resources"
+    __table_args__ = (db.CheckConstraint(
+        "(kind IN ('pdf','image') AND url IS NULL AND data IS NOT NULL "
+        "AND mime_type IS NOT NULL AND size IS NOT NULL) OR "
+        "(kind IN ('video','link') AND url IS NOT NULL AND data IS NULL "
+        "AND mime_type IS NULL AND size IS NULL)", name="source"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    lesson_id = db.Column(db.Integer, db.ForeignKey("lessons.id"), nullable=False, index=True)
+    kind = db.Column(db.String(10), nullable=False)
+    name = db.Column(db.String(150), nullable=False)
+    url = db.Column(db.String(2000))
+    mime_type = db.Column(db.String(50))
+    size = db.Column(db.Integer)
+    data = db.deferred(db.Column(db.LargeBinary))
+    created_at = timestamp()

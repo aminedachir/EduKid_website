@@ -57,3 +57,9 @@ export async function getHospitalSettings(signal:AbortSignal){
 export async function updateHospitalSettings(data:HospitalChanges){
   return (await api.put<HospitalSettings>('/hospital/settings',data)).data;
 }
+
+export type HospitalTeacher={id:number;full_name:string;email:string;specialization:string|null;is_active:boolean};
+export async function listHospitalTeachers(q:string,status:'all'|'active'|'inactive',page:number,perPage:number,signal:AbortSignal){
+  const params={q:q||undefined,status:status==='all'?undefined:status,page,per_page:perPage};
+  return (await api.get<{items:HospitalTeacher[];page:number;total:number}>('/hospital/teachers',{params,signal})).data;
+}

@@ -17,7 +17,15 @@ import Teachers from './pages/admin/teachers/Teachers';
 import Children from './pages/admin/children/Children';
 import Users from './pages/admin/users/Users';
 import Subjects from './pages/admin/subjects/Subjects';
+import Lessons from './pages/admin/lessons/Lessons';
+import AdminLessonContent from './pages/admin/lessons/Content';
+import TeacherLessonContent from './pages/teacher/lessons/Content';
 import Settings from './pages/admin/settings/Settings';
+import Assignments from './pages/admin/assignments/Assignments';
+import HospitalTeachers from './pages/hospital/Teachers';
+import HospitalAssignments from './pages/hospital/Assignments';
+import TeacherAssignments from './pages/teacher/Assignments';
+import TeacherLessons from './pages/teacher/lessons/Lessons';
 import HospitalLayout from './components/hospital/HospitalLayout';
 import {HOSPITAL_HOME,HOSPITAL_PAGES} from './components/hospital/nav';
 import HospitalOverview from './pages/hospital/Overview';
@@ -56,12 +64,13 @@ createRoot(document.getElementById('root')!).render(
 </Route>
 <Route path={ADMIN_HOME} element={<ProtectedRoute role="ADMIN"><AdminLayout/></ProtectedRoute>}>
 <Route index element={<Overview/>}/>
-{ADMIN_PAGES.filter(page=>page.slug).map(page=><Route key={page.slug} path={page.slug} element={page.slug==='hopitaux'?<Hospitals/>:page.slug==='enseignants'?<Teachers/>:page.slug==='enfants'?<Children/>:page.slug==='utilisateurs'?<Users/>:page.slug==='matieres'?<Subjects/>:page.slug==='parametres'?<Settings/>:<ComingSoon page={page}/>}/>)}
+{ADMIN_PAGES.filter(page=>page.slug).map(page=><Route key={page.slug} path={page.slug} element={page.slug==='hopitaux'?<Hospitals/>:page.slug==='enseignants'?<Teachers/>:page.slug==='enfants'?<Children/>:page.slug==='utilisateurs'?<Users/>:page.slug==='matieres'?<Subjects/>:page.slug==='lecons'?<Lessons/>:page.slug==='affectations'?<Assignments/>:page.slug==='parametres'?<Settings/>:<ComingSoon page={page}/>}/>)}
+<Route path="lecons/:lessonId/contenu" element={<AdminLessonContent/>}/>
 <Route path="*" element={<Navigate to={ADMIN_HOME} replace/>}/>
 </Route>
 <Route path={HOSPITAL_HOME} element={<ProtectedRoute role="HOSPITAL"><HospitalLayout/></ProtectedRoute>}>
 <Route index element={<HospitalOverview/>}/>
-{HOSPITAL_PAGES.filter(page=>page.slug).map(page=><Route key={page.slug} path={page.slug} element={page.slug==='enfants'?<HospitalChildren/>:page.slug==='groupes'?<HospitalGroups/>:page.slug==='parametres'?<HospitalSettings/>:<ComingSoon page={page} home={HOSPITAL_HOME} homeLabel="Retour au tableau de bord"/>}/>)}
+{HOSPITAL_PAGES.filter(page=>page.slug).map(page=><Route key={page.slug} path={page.slug} element={page.slug==='enfants'?<HospitalChildren/>:page.slug==='groupes'?<HospitalGroups/>:page.slug==='enseignants'?<HospitalTeachers/>:page.slug==='affectations'?<HospitalAssignments/>:page.slug==='parametres'?<HospitalSettings/>:<ComingSoon page={page} home={HOSPITAL_HOME} homeLabel="Retour au tableau de bord"/>}/>)}
 <Route path="groupes/:groupId" element={<HospitalGroupDetails/>}/>
 <Route path="enfants/nouveau" element={<RegisterChild/>}/>
 <Route path="enfants/:childId" element={<HospitalChildDetails/>}/>
@@ -69,8 +78,9 @@ createRoot(document.getElementById('root')!).render(
 </Route>
 <Route path={TEACHER_HOME} element={<ProtectedRoute role="TEACHER"><TeacherLayout/></ProtectedRoute>}>
 <Route index element={<TeacherOverview/>}/>
-{TEACHER_PAGES.filter(page=>page.slug).map(page=><Route key={page.slug} path={page.slug} element={page.slug==='profil'?<TeacherProfilePage/>:page.slug==='parametres'?<TeacherSettings/>:page.slug==='groupes'?<ActiveHospitalOnly><TeacherGroups/></ActiveHospitalOnly>:<ActiveHospitalOnly><ComingSoon page={page} home={teacherPath('')} homeLabel="Retour au tableau de bord"/></ActiveHospitalOnly>}/>)}
+{TEACHER_PAGES.filter(page=>page.slug).map(page=><Route key={page.slug} path={page.slug} element={page.slug==='profil'?<TeacherProfilePage/>:page.slug==='parametres'?<TeacherSettings/>:page.slug==='matieres'?<ActiveHospitalOnly><TeacherAssignments/></ActiveHospitalOnly>:page.slug==='groupes'?<ActiveHospitalOnly><TeacherGroups/></ActiveHospitalOnly>:page.slug==='lecons'?<ActiveHospitalOnly><TeacherLessons/></ActiveHospitalOnly>:<ActiveHospitalOnly><ComingSoon page={page} home={teacherPath('')} homeLabel="Retour au tableau de bord"/></ActiveHospitalOnly>}/>)}
 <Route path="groupes/:groupId" element={<ActiveHospitalOnly><TeacherGroupDetails/></ActiveHospitalOnly>}/>
+<Route path="lecons/:lessonId/contenu" element={<ActiveHospitalOnly><TeacherLessonContent/></ActiveHospitalOnly>}/>
 <Route path="*" element={<Navigate to={TEACHER_HOME} replace/>}/>
 </Route>
 </Routes></AuthProvider></MotionConfig></BrowserRouter>);

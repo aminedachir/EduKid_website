@@ -27,7 +27,8 @@ def run_again():
     """Execute the French migration a second time on the same data."""
     db.session.remove()
     stamp(directory=MIGRATIONS, revision=safe_upgrade.SUBJECTS)
-    upgrade(directory=MIGRATIONS)
+    upgrade(directory=MIGRATIONS, revision=safe_upgrade.FRENCH)
+    stamp(directory=MIGRATIONS)  # later tables already exist
 
 
 def clear():

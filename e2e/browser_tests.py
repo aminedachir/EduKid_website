@@ -1,4 +1,5 @@
-"""Browser tests: hospital settings, teacher assignment and dashboard, regressions, then groups.
+"""Browser tests: hospital settings, teacher dashboard, regressions, groups, subjects, assignments,
+the public website, child sign-in and a sweep of every dashboard page.
 
 Starts its own API on a throwaway SQLite database and serves the built frontend.
 No .env file is read for secrets or the database, and nothing existing is touched.
@@ -10,6 +11,7 @@ No .env file is read for secrets or the database, and nothing existing is touche
 Ports 5000 and 4173 must be free.
 """
 import argparse
+import json
 import os
 import secrets
 import subprocess
@@ -63,6 +65,7 @@ with app.app_context():
 parser = argparse.ArgumentParser()
 parser.add_argument("--backend-python", default=sys.executable)
 parser.add_argument("--screenshots", help="folder for screenshots of the settings page")
+parser.add_argument("--chromium", help="use this Chromium binary instead of Playwright's own")
 options = parser.parse_args()
 results, page_errors = [], []
 
@@ -842,6 +845,414 @@ def subject_tests(browser):
     page.context.close()
 
 
+def api(method, path, data=None, token=None):
+    """Sets up this section's own accounts, whatever earlier tests changed."""
+    request = urllib.request.Request(
+        f"http://127.0.0.1:5000/api/v1{path}", method=method,
+        data=None if data is None else json.dumps(data).encode(),
+        headers={"Content-Type": "application/json",
+                 **({"Authorization": f"Bearer {token}"} if token else {})})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read() or "null")
+
+
+def assignment_tests(browser):
+    token = api("POST", "/auth/login", {"email": "admin@example.test", "password": PASSWORD})["access_token"]
+
+    def make(path, email, name, **extra):
+        return api("POST", f"/admin/{path}", {
+            "full_name": name, "email": email, "temporary_password": PASSWORD, **extra}, token)
+
+    a = make("hospitals", "aff-a@example.test", "Dr A", institution_name="CHU Affectation A")
+    b = make("hospitals", "aff-b@example.test", "Dr B",
+             institution_name="Centre Hospitalo-Universitaire au nom particulièrement long B")
+    teacher = make("teachers", "aff-t@example.test", "Nadia Affectation", hospital_id=a["id"],
+                   specialization=None)
+    make("teachers", "aff-u@example.test", "Omar Voisin", hospital_id=b["id"], specialization=None)
+    subject = api("POST", "/admin/subjects", {
+        "name": "Sciences naturelles et de la vie", "description": None,
+        "levels": [{"school_cycle": "PRIMAIRE", "school_grade": g} for g in (3, 4, 5)]}, token)
+
+    admin = sign_in(browser, "admin@example.test")
+    rows = lambda page: page.get_by_role("list", name="Affectations").get_by_role("listitem")
+    dialog = admin.get_by_role("dialog")
+
+    def open_form():
+        admin.get_by_role("button", name="Affecter une matière").click()
+        dialog.locator("select").nth(0).select_option(label="Nadia Affectation — CHU Affectation A")
+        dialog.locator("select").nth(1).select_option(str(subject["id"]))
+
+    def create_and_no_duplicate():
+        admin.goto("/compte/admin/affectations")
+        open_form()
+        dialog.get_by_role("checkbox", name="3AP").check()
+        dialog.get_by_role("checkbox", name="4AP").check()
+        dialog.get_by_role("button", name="Affecter", exact=True).click()
+        expect(dialog).to_have_count(0)
+        expect(rows(admin)).to_have_count(2)
+        open_form()
+        expect(dialog.get_by_role("checkbox", name="3AP")).to_be_disabled()
+        expect(dialog.get_by_role("checkbox", name="5AP")).to_be_enabled()
+        dialog.get_by_role("button", name="Annuler").click()
+
+    def edit_and_filter():
+        admin.get_by_role("button", name="Modifier : Nadia Affectation, Sciences naturelles et de la vie, 4AP").click()
+        dialog.get_by_role("radio", name="5AP").check()
+        dialog.get_by_role("button", name="Enregistrer").click()
+        expect(admin.get_by_text("L’affectation a été modifiée.")).to_be_visible()
+        level = admin.get_by_role("combobox", name="Niveau scolaire")
+        level.select_option("5AP")
+        expect(rows(admin)).to_have_count(1)
+        level.select_option("CEM")
+        expect(admin.get_by_text("Aucune affectation ne correspond à ces filtres.")).to_be_visible()
+        admin.get_by_role("button", name="Effacer les filtres").click()
+        admin.get_by_role("searchbox", name="Rechercher un enseignant").fill("voisin")
+        expect(admin.get_by_text("Aucune affectation ne correspond à ces filtres.")).to_be_visible()
+        admin.get_by_role("button", name="Effacer les filtres").click()
+        admin.get_by_role("combobox", name="Matière").select_option(str(subject["id"]))
+        expect(rows(admin)).to_have_count(2)
+
+    def teacher_record():
+        admin.goto("/compte/admin/enseignants")
+        admin.get_by_role("searchbox").fill("Nadia Affectation")
+        admin.get_by_role("button", name="Voir : Nadia Affectation").filter(visible=True).click()
+        expect(dialog.get_by_text("Sciences naturelles et de la vie")).to_be_visible()
+        expect(dialog.get_by_text("3AP — 3e année primaire")).to_be_visible()
+        dialog.get_by_role("link", name="Gérer les affectations").click()
+        expect(admin.get_by_text("Affichage limité à un enseignant : Nadia Affectation.")).to_be_visible()
+
+    def hospital_view():
+        own = sign_in(browser, "aff-a@example.test")
+        own.goto("/compte/hopital/affectations")
+        expect(rows(own)).to_have_count(2)
+        expect(own.locator("main").get_by_role("button")).to_have_count(0)
+        other = sign_in(browser, "aff-b@example.test")
+        other.goto("/compte/hopital/affectations")
+        expect(other.get_by_text("Aucune matière n’est encore affectée à vos enseignants.")).to_be_visible()
+        own.context.close()
+        other.context.close()
+
+    def teacher_view_and_inactive_subject():
+        page = sign_in(browser, "aff-t@example.test")
+        page.get_by_role("link", name="Mes matières").first.click()
+        main = page.locator("main")
+        expect(main.get_by_text("3AP — 3e année primaire")).to_be_visible()
+        expect(main.locator("button, input, select")).to_have_count(0)
+        api("PATCH", f"/admin/subjects/{subject['id']}/status", {"is_active": False}, token)
+        page.reload()
+        expect(main.get_by_text("Matière inactive")).to_have_count(2)
+        api("PATCH", f"/admin/subjects/{subject['id']}/status", {"is_active": True}, token)
+        page.context.close()
+
+    def transfer():
+        api("PUT", f"/admin/teachers/{teacher['id']}", {
+            "full_name": "Nadia Affectation", "email": "aff-t@example.test",
+            "specialization": None, "hospital_id": b["id"]}, token)
+        for email, count in (("aff-a@example.test", 0), ("aff-b@example.test", 2)):
+            page = sign_in(browser, email)
+            page.goto("/compte/hopital/affectations")
+            expect(page.get_by_role("searchbox")).to_be_visible()
+            expect(page.locator("main [role=status]")).to_have_count(0)
+            expect(rows(page)).to_have_count(count)
+            page.context.close()
+
+    def layouts():
+        for email, path, menu, ready in (
+                ("admin@example.test", "/compte/admin/affectations", "Affectations", "Nadia Affectation"),
+                ("aff-b@example.test", "/compte/hopital/affectations", "Matières", "Nadia Affectation"),
+                ("aff-t@example.test", "/compte/enseignant/matieres", "Mes matières",
+                 "Sciences naturelles et de la vie")):
+            for width in (360, 768, 1280):
+                page = sign_in(browser, email, width=width)
+                if width == 360:  # through the phone menu
+                    page.get_by_role("button", name="Ouvrir le menu").click()
+                    page.get_by_role("link", name=menu, exact=True).filter(visible=True).click()
+                else:
+                    page.goto(path)
+                expect(page.locator("main").get_by_text(ready).first).to_be_visible()
+                overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+                assert overflow <= 0, (path, width, overflow)
+                if options.screenshots:
+                    page.screenshot(path=f"{options.screenshots}/aff-{path.split('/')[2]}-{width}.png", full_page=True)
+                if width == 360 and path.startswith("/compte/admin"):
+                    page.get_by_role("button", name="Affecter une matière").click()
+                    form = page.get_by_role("dialog")
+                    form.locator("select").nth(1).select_option(str(subject["id"]))
+                    expect(form.get_by_role("checkbox", name="3AP")).to_be_visible()
+                    assert page.evaluate("[...document.querySelectorAll('dialog[open]')].every(d => d.scrollWidth <= d.clientWidth)")
+                    if options.screenshots:
+                        page.screenshot(path=f"{options.screenshots}/aff-form-360.png")
+                page.context.close()
+
+    def remove():
+        admin.goto("/compte/admin/affectations")
+        expect(rows(admin)).to_have_count(2)
+        admin.get_by_role("button", name="Retirer : Nadia Affectation, Sciences naturelles et de la vie, 5AP").click()
+        dialog.get_by_role("button", name="Retirer").click()
+        expect(rows(admin)).to_have_count(1)
+
+    for name, run in [("assignments: admin creates, duplicates are blocked", create_and_no_duplicate),
+                      ("assignments: admin edits and filters", edit_and_filter),
+                      ("assignments: teacher record and link", teacher_record),
+                      ("assignments: hospital read-only and isolated", hospital_view),
+                      ("assignments: teacher read-only, inactive subject flagged", teacher_view_and_inactive_subject),
+                      ("assignments: transfer moves visibility", transfer),
+                      ("assignments: layouts at 360, 768 and 1280px", layouts),
+                      ("assignments: admin removes", remove)]:
+        check(name, run)
+    admin.context.close()
+
+
+def integration_tests(browser):
+    """Public website, child sign-in, the hospital's teacher list and a sweep of every page."""
+    problems, pending = [], set()
+
+    def watch(page):
+        def console(message):
+            url = (message.location or {}).get("url", "")
+            # A reload keeps no access token: the first /auth/me answers 401, then the
+            # app refreshes it. Any other error counts.
+            if message.type == "error" and not url.endswith("/api/v1/auth/me"):
+                problems.append(f"console: {page.url}: {message.text}")
+        page.on("console", console)
+        page.on("response", lambda r: r.status >= 400
+                and not (r.status == 401 and r.url.endswith("/api/v1/auth/me"))
+                and problems.append(f"{r.status} {r.url}"))
+        page.on("requestfailed", lambda r: r.failure != "net::ERR_ABORTED"
+                and problems.append(f"{r.failure} {r.url}"))
+        page.on("request", lambda r: pending.add(r))
+        for done in ("requestfinished", "requestfailed"):
+            page.on(done, lambda r: pending.discard(r))
+        # Fonts are external: keep the run independent of the network.
+        page.route("https://fonts.googleapis.com/**",
+                   lambda route: route.fulfill(body="", content_type="text/css"))
+
+    def sweep(page, path, width, name):
+        page.wait_for_timeout(600)  # let the page being left finish its requests
+        pending.clear()
+        page.goto(path)
+        for _ in range(3):  # quiet three times in a row
+            page.wait_for_timeout(150)
+            for _ in range(60):
+                if not pending:
+                    break
+                page.wait_for_timeout(100)
+        assert not pending, (path, [r.url for r in pending])
+        expect(page.locator("main")).to_be_visible()
+        expect(page.locator("main [role=status]", has_text="Chargement")).to_have_count(0)
+        overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        assert overflow <= 0, (path, width, overflow)
+        if options.screenshots:
+            page.screenshot(path=f"{options.screenshots}/{name}-{width}.png", full_page=True)
+
+    def public_pages():
+        for width in (360, 768, 1280):
+            context = browser.new_context(viewport={"width": width, "height": 900}, base_url=BASE)
+            page = context.new_page()
+            watch(page)
+            for path, name in (("/", "home"), ("/a-propos", "about"), ("/contact", "contact"),
+                               ("/connexion", "login")):
+                sweep(page, path, width, name)
+            page.goto("/")
+            for grades in ("1AP · 2AP · 3AP · 4AP · 5AP", "1AM · 2AM · 3AM · 4AM", "1AS · 2AS · 3AS"):
+                expect(page.get_by_text(grades)).to_be_visible()
+            expect(page.get_by_text("Bientôt", exact=True)).to_have_count(3)
+            page.goto("/contact")
+            if width == 360:
+                page.get_by_role("button", name="Menu").click()
+                page.get_by_role("link", name="À propos").first.click()
+                expect(page.get_by_role("heading", name="À propos d’EduKid")).to_be_visible()
+            context.close()
+
+    def child_sign_in():
+        for width in (360, 768, 1280):
+            page = sign_in(browser, "amine", width=width)
+            watch(page)
+            expect(page.get_by_role("heading", name="Bonjour, Amine Test")).to_be_visible()
+            sweep(page, "/compte/enfant", width, "child")
+            page.goto("/compte/admin")
+            page.wait_for_url("**/compte/enfant")
+            page.context.close()
+
+    def hospital_teachers():
+        page = sign_in(browser, "nord@example.test")
+        watch(page)
+        page.goto("/compte/hopital/enseignants")
+        teachers = page.get_by_role("list", name="Enseignants")
+        expect(teachers.get_by_role("heading", name="Karim Groupe")).to_be_visible()
+        page.get_by_label("Rechercher un enseignant").fill("karim")
+        expect(teachers.get_by_role("heading", level=2)).to_have_count(1)
+        page.get_by_label("Rechercher un enseignant").fill("zzz")
+        expect(page.get_by_text("Aucun enseignant ne correspond à ces filtres.")).to_be_visible()
+        page.get_by_label("Rechercher un enseignant").fill("")
+        page.get_by_label("État du compte").select_option("active")
+        expect(teachers.get_by_role("heading", name="Karim Groupe")).to_be_visible()
+        expect(page.locator("main").get_by_role("button", name="Modifier")).to_have_count(0)
+        page.context.close()
+        other = sign_in(browser, "sud@example.test")
+        watch(other)
+        sweep(other, "/compte/hopital/enseignants", 1280, "other-hospital")
+        expect(other.get_by_text("Karim Groupe")).to_have_count(0)
+        other.context.close()
+
+    def assign_subject_to_karim():
+        def call(path, token=None, body=None):
+            headers = {"Content-Type": "application/json"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            data = json.dumps(body).encode() if body else None
+            request = urllib.request.Request("http://127.0.0.1:5000/api/v1" + path, data, headers)
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.load(response)
+
+        token = call("/auth/login", body={"email": "admin@example.test",
+                                           "password": PASSWORD})["access_token"]
+        teacher = call("/admin/teachers?q=karim@example.test", token)["items"][0]
+        level = [{"school_cycle": "PRIMAIRE", "school_grade": 3}]
+        subject = call("/admin/subjects", token, {"name": "Lecture integration",
+                       "description": None, "levels": level})
+        call("/admin/assignments", token, {"teacher_id": teacher["id"], "subject_id": subject["id"],
+             "levels": level})
+        page = sign_in(browser, "nord@example.test", width=360)
+        watch(page)
+        sweep(page, "/compte/hopital/enseignants", 360, "teacher-with-subject")
+        card = page.get_by_role("list", name="Enseignants").locator(":scope > li").filter(
+            has_text="Karim Groupe")
+        expect(card.get_by_role("heading", name="Lecture integration")).to_be_visible()
+        expect(card.get_by_text("3AP")).to_be_visible()
+        page.context.close()
+
+    def hospital_teachers_load_error():
+        page = sign_in(browser, "nord@example.test")
+        pattern = "**/api/v1/hospital/teachers*"
+        page.route(pattern, lambda route: route.abort())
+        page.goto("/compte/hopital/enseignants")
+        expect(page.get_by_text("Impossible de charger les enseignants.")).to_be_visible()
+        page.unroute(pattern)
+        page.get_by_role("button", name="Réessayer").click()
+        expect(page.get_by_role("list", name="Enseignants")).to_be_visible()
+        page.context.close()
+
+    def every_dashboard_page():
+        for email, home, slugs in (
+                ("admin@example.test", "/compte/admin", ("", "hopitaux", "enseignants", "enfants",
+                 "matieres", "affectations", "utilisateurs", "parametres")),
+                ("nord@example.test", "/compte/hopital", ("", "enfants", "enfants/nouveau",
+                 "enseignants", "groupes", "affectations", "etablissement", "parametres")),
+                ("karim@example.test", "/compte/enseignant", ("", "groupes", "matieres",
+                 "profil", "parametres"))):
+            for width in (360, 768, 1280):
+                page = sign_in(browser, email, width=width)
+                watch(page)
+                for slug in slugs:
+                    sweep(page, f"{home}/{slug}".rstrip("/"), width,
+                          f"all-{home.split('/')[2]}-{slug.replace('/', '-') or 'home'}")
+                page.context.close()
+
+    def first_primary_years():
+        admin = sign_in(browser, "admin@example.test")
+        hospital = sign_in(browser, "nord@example.test")
+        teacher = sign_in(browser, "karim@example.test")
+        for page in (admin, hospital, teacher):
+            watch(page)
+        codes = ["1AP", "2AP", "3AP", "4AP", "5AP"]
+        labels = [f"{code} — {n}{'re' if n == 1 else 'e'} année primaire"
+                  for n, code in enumerate(codes, 1)]
+        dialog = admin.get_by_role("dialog")
+
+        admin.goto("/compte/admin/matieres")
+        admin.get_by_role("button", name="Ajouter une matière").click()
+        field(admin, "name").fill("Premieres annees")
+        for code in codes:
+            expect(dialog.get_by_label(code)).to_be_visible()
+        dialog.get_by_label("1AP").check()
+        dialog.get_by_label("2AP").check()
+        dialog.get_by_role("button", name="Créer la matière").click()
+        expect(dialog).to_have_count(0)
+
+        hospital.goto("/compte/hopital/enfants/nouveau")
+        field(hospital, "cycle").select_option("PRIMAIRE")
+        expect(field(hospital, "grade").locator("option")).to_have_text(["Choisir…", *labels])
+
+        def api(path, token=None, body=None, method=None):
+            headers = {"Content-Type": "application/json"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            data = json.dumps(body).encode() if body else None
+            request = urllib.request.Request("http://127.0.0.1:5000/api/v1" + path, data, headers,
+                                             method=method)
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.load(response)
+
+        def login(email):
+            return api("/auth/login", body={"email": email, "password": PASSWORD})["access_token"]
+
+        admin_token, hospital_token = login("admin@example.test"), login("nord@example.test")
+        karim = api("/admin/teachers?q=karim@example.test", admin_token)["items"][0]["id"]
+
+        # The admin assigns the subject at both levels through the form.
+        admin.goto("/compte/admin/affectations")
+        admin.get_by_role("button", name="Affecter une matière").click()
+        dialog.locator("select").nth(0).select_option(str(karim))
+        dialog.locator("select").nth(1).select_option(label="Premieres annees")
+        dialog.get_by_label("1AP").check()
+        dialog.get_by_label("2AP").check()
+        dialog.get_by_role("button", name="Affecter", exact=True).click()
+        expect(dialog).to_have_count(0)
+
+        # The hospital creates a child and a group for each year.
+        for year in (1, 2):
+            child = api("/hospital/children", hospital_token, {
+                "full_name": f"Eleve AP{year}", "username": f"eleve.ap{year}",
+                "school_cycle": "PRIMAIRE", "school_grade": year,
+                "temporary_password": PASSWORD, "guardian_consent": True})
+            hospital.goto("/compte/hopital/groupes")
+            hospital.get_by_role("button", name="Créer un groupe").first.click()
+            form = hospital.get_by_role("dialog")
+            form.locator("#group-name").fill(f"Groupe AP{year}")
+            form.locator("#group-teacher").select_option(str(karim))
+            form.locator("#group-cycle").select_option("PRIMAIRE")
+            form.locator("#group-grade").select_option(str(year))
+            form.locator("button[type=submit]").click()
+            expect(form).to_have_count(0)
+            group = api(f"/hospital/groups?cycle=PRIMAIRE&grade={year}&q=Groupe+AP{year}",
+                        hospital_token)["items"][0]["id"]
+            api(f"/hospital/children/{child['id']}/group", hospital_token,
+                {"group_id": group}, method="PUT")
+
+            teacher.goto("/compte/enseignant/groupes")
+            teacher.locator("main").get_by_role("link").filter(has_text=f"Groupe AP{year}").click()
+            members = teacher.get_by_role("list", name="Enfants du groupe")
+            expect(members).to_contain_text(f"Eleve AP{year}")
+            expect(members).to_contain_text(f"{year}AP")
+
+        teacher.goto("/compte/enseignant/matieres")
+        expect(teacher.locator("main")).to_contain_text("Premieres annees")
+        for code in ("1AP", "2AP"):
+            expect(teacher.locator("main")).to_contain_text(code)
+        for path in ("/compte/admin", "/compte/admin/enfants"):
+            sweep(admin, path, 1280, "grades-admin")
+        for path in ("/compte/hopital", "/compte/hopital/groupes", "/compte/hopital/enfants",
+                     "/compte/hopital/enseignants"):
+            sweep(hospital, path, 1280, "grades-hospital")
+        for page in (admin, hospital, teacher):
+            expect(page.get_by_text("(ancien)")).to_have_count(0)
+            page.context.close()
+
+    def nothing_failed():
+        assert not problems, problems
+
+    for name, run in [("public: pages at 360, 768 and 1280px", public_pages),
+                      ("child: sign-in and isolation", child_sign_in),
+                      ("hospital: teachers list, filters, isolation", hospital_teachers),
+                      ("hospital: teachers show their subjects", assign_subject_to_karim),
+                      ("hospital: teachers load error and retry", hospital_teachers_load_error),
+                      ("all dashboards: every page at 3 widths", every_dashboard_page),
+                      ("levels: 1AP and 2AP for admin, hospital and teacher", first_primary_years),
+                      ("no console errors or failed requests", nothing_failed)]:
+        check(name, run)
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder:
         env = {**os.environ, "APP_ENV": "development",
@@ -861,7 +1272,9 @@ def main():
             wait_for("http://127.0.0.1:5000/api/v1/health")
             wait_for(BASE)
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                browser = playwright.chromium.launch(
+                    executable_path=options.chromium,
+                    args=["--no-sandbox", "--no-zygote"] if options.chromium else [])
                 settings_tests(browser)
                 teacher_tests(browser)
                 teacher_settings_tests(browser)
@@ -869,6 +1282,8 @@ def main():
                 admin_regressions(browser)
                 group_tests(browser)
                 subject_tests(browser)
+                assignment_tests(browser)
+                integration_tests(browser)
                 browser.close()
         finally:
             for server in servers:
