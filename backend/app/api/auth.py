@@ -11,11 +11,11 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from ..auth_callbacks import error
 from ..extensions import db
-from ..models import RevokedSession, User
+from ..models import USERNAME_PATTERN, RevokedSession, Role, User
 
 auth_bp = Blueprint("auth", __name__)
 
-# Checked when the email is unknown, so both failures take similar time.
+# Checked when the account is unknown, so both failures take similar time.
 DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(32))
 
 
@@ -25,24 +25,41 @@ def no_store(response):
     return response
 
 
+def find_account(field, value):
+    """Staff are found by email, children by username; never the other way round."""
+    value = value.strip().lower()
+    if field == "username":
+        if not USERNAME_PATTERN.fullmatch(value):
+            return None
+        query = select(User).where(User.username == value, User.role == Role.CHILD)
+    else:
+        if not value.isprintable():
+            return None
+        query = select(User).where(User.email == value, User.role != Role.CHILD)
+    return db.session.scalar(query)
+
+
 @auth_bp.post("/login")
 def login():
     data = request.get_json(silent=True)
     data = data if isinstance(data, dict) else {}
-    email, password = data.get("email"), data.get("password")
-    if not (isinstance(email, str) and isinstance(password, str)
-            and email.strip() and password and len(password) <= 1024):
-        return error(400, "invalid_request", "Email and password are required")
+    fields = [name for name in ("email", "username") if name in data]
+    identifier = data.get(fields[0]) if len(fields) == 1 else None
+    password = data.get("password")
+    if not (isinstance(identifier, str) and isinstance(password, str)
+            and identifier.strip() and password and len(password) <= 1024):
+        return error(400, "invalid_request",
+                     "A password and either an email or a username are required")
 
-    user = db.session.scalar(select(User).where(User.email == email.strip().lower()))
+    user = find_account(fields[0], identifier)
     if user:
         valid = user.check_password(password)
     else:
         check_password_hash(DUMMY_HASH, password)
         valid = False
-    # One answer for unknown email, wrong password and inactive account.
+    # One answer for unknown account, wrong password and inactive account.
     if not valid or not user.is_active:
-        return error(401, "invalid_credentials", "Incorrect email or password")
+        return error(401, "invalid_credentials", "Incorrect login or password")
 
     claims = {"sid": str(uuid.uuid4())}
     identity = str(user.id)
@@ -81,5 +98,6 @@ def logout():
 @jwt_required()
 def me():
     return jsonify(id=current_user.id, full_name=current_user.full_name,
-                   email=current_user.email, role=current_user.role.value,
+                   email=current_user.email, username=current_user.username,
+                   role=current_user.role.value,
                    is_active=current_user.is_active)

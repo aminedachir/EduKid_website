@@ -16,16 +16,18 @@ def client(app):
 
 
 def make_user(role=Role.CHILD, active=True):
-    user = User(full_name="Test", email=f"{role.value.lower()}@example.test",
-                role=role, is_active=active)
+    name = role.value.lower()
+    identity = {"username": name} if role is Role.CHILD else {"email": f"{name}@example.test"}
+    user = User(full_name="Test", role=role, is_active=active, **identity)
     user.set_password(PASSWORD)
     db.session.add(user)
     db.session.commit()
     return user
 
 
-def login(client, email="child@example.test", password=PASSWORD, **extra):
-    return client.post(f"{AUTH}/login", json={"email": email, "password": password, **extra})
+def login(client, identifier="child", password=PASSWORD, **extra):
+    field = "email" if "@" in identifier else "username"
+    return client.post(f"{AUTH}/login", json={field: identifier, "password": password, **extra})
 
 
 def bearer(token):
@@ -44,12 +46,13 @@ def assert_error(response, status, code):
 @pytest.mark.parametrize("role", list(Role))
 def test_login_and_me_for_each_role(client, role):
     user = make_user(role)
-    response = login(client, f"  {user.email.upper()} ", role="ADMIN")  # extra role ignored
+    identifier = user.username or user.email
+    response = login(client, f"  {identifier.upper()} ", role="ADMIN")  # extra role ignored
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
     me = client.get(f"{AUTH}/me", headers=bearer(response.json["access_token"]))
     assert me.json == {"id": user.id, "full_name": "Test", "email": user.email,
-                       "role": role.value, "is_active": True}
+                       "username": user.username, "role": role.value, "is_active": True}
 
 
 def test_login_failures_look_identical(client):

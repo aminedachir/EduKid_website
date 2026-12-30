@@ -97,6 +97,10 @@ def run_migrations_online():
     connectable = get_engine()
 
     with connectable.connect() as connection:
+        if connection.dialect.name == "sqlite":
+            run_sqlite_migrations(connection, conf_args)
+            return
+
         context.configure(
             connection=connection,
             target_metadata=get_metadata(),
@@ -105,6 +109,36 @@ def run_migrations_online():
 
         with context.begin_transaction():
             context.run_migrations()
+
+
+def run_sqlite_migrations(connection, conf_args):
+    """Migrate SQLite without losing data, all or nothing.
+
+    Altering a table on SQLite means copying it and dropping the original. With
+    foreign keys enforced, that drop fails or cascades (deleting, for example,
+    every revoked session). Enforcement can only be switched off outside a
+    transaction, so it is done here, and every foreign key is checked again
+    before anything is committed.
+    """
+    driver = connection.connection.driver_connection
+    previous_isolation = driver.isolation_level
+    driver.isolation_level = None  # we issue BEGIN ourselves, so DDL is covered
+    try:
+        driver.execute("PRAGMA foreign_keys=OFF")
+        with connection.begin():
+            driver.execute("BEGIN IMMEDIATE")
+            context.configure(
+                connection=connection,
+                target_metadata=get_metadata(),
+                **conf_args
+            )
+            context.run_migrations()
+            broken = driver.execute("PRAGMA foreign_key_check").fetchall()
+            if broken:
+                raise RuntimeError(f"Migration would break foreign keys: {broken[:5]}")
+    finally:
+        driver.execute("PRAGMA foreign_keys=ON")
+        driver.isolation_level = previous_isolation
 
 
 if context.is_offline_mode():

@@ -9,7 +9,11 @@ PASSWORD = "test-only-password"
 
 
 def make_user(role, email=None):
-    user = User(full_name="Test", email=email or f"{role.value}@example.test", role=role)
+    if role is Role.CHILD:  # for children, the optional argument is the username
+        identity = {"username": email or "child"}
+    else:
+        identity = {"email": email or f"{role.value}@example.test"}
+    user = User(full_name="Test", role=role, **identity)
     user.set_password(PASSWORD)
     db.session.add(user)
     return user
@@ -79,7 +83,7 @@ def test_database_enforces_grade(app):
 def test_hospital_children_and_profiles(app):
     hospital = make_hospital()
     for n in (1, 2):
-        db.session.add(ChildProfile(user=make_user(Role.CHILD, f"c{n}@example.test"),
+        db.session.add(ChildProfile(user=make_user(Role.CHILD, f"child{n}"),
                                     hospital=hospital, school_grade=n))
     teacher = TeacherProfile(user=make_user(Role.TEACHER))
     db.session.add(teacher)

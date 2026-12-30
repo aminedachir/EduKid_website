@@ -32,12 +32,14 @@ def client(app):
 
 
 def sign_in(client, role):
-    user = User(full_name="Test", email=f"{role.value.lower()}@example.test", role=role)
+    name = role.value.lower()
+    identity = {"username": name} if role is C else {"email": f"{name}@example.test"}
+    user = User(full_name="Test", role=role, **identity)
     user.set_password(PASSWORD)
     db.session.add(user)
     db.session.commit()
     return client.post("/api/v1/auth/login",
-                       json={"email": user.email, "password": PASSWORD}).json
+                       json={**identity, "password": PASSWORD}).json
 
 
 def bearer(token):
@@ -102,7 +104,7 @@ def test_client_supplied_role_is_ignored(client):
 def test_role_is_read_from_the_database(client):
     headers = bearer(sign_in(client, T)["access_token"])
     assert client.get("/t/only/TEACHER", headers=headers).status_code == 200
-    db.session.execute(text("UPDATE users SET role = 'CHILD'"))
+    db.session.execute(text("UPDATE users SET role = 'HOSPITAL'"))
     db.session.commit()
     assert_error(client.get("/t/only/TEACHER", headers=headers), 403, "forbidden")
 

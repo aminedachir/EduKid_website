@@ -8,6 +8,10 @@ from .api.admin import admin_bp
 from .api.auth import auth_bp
 from .api.health import health_bp
 from .api.hospital import hospital_bp
+from .api.hospital_groups import hospital_groups_bp
+from .api.settings import settings_bp
+from .api.subjects import subjects_bp
+from .api.teacher import teacher_bp
 from .config import load_config
 from .extensions import db, jwt, migrate
 
@@ -30,5 +34,9 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.register_blueprint(health_bp, url_prefix="/api/v1")
     app.register_blueprint(auth_bp, url_prefix="/api/v1/auth")
     app.register_blueprint(admin_bp, url_prefix="/api/v1/admin")
+    app.register_blueprint(settings_bp, url_prefix="/api/v1/admin")
+    app.register_blueprint(subjects_bp, url_prefix="/api/v1/admin")
     app.register_blueprint(hospital_bp, url_prefix="/api/v1/hospital")
+    app.register_blueprint(hospital_groups_bp, url_prefix="/api/v1/hospital")
+    app.register_blueprint(teacher_bp, url_prefix="/api/v1/teacher")
     return app

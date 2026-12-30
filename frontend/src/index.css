@@ -13,3 +13,4 @@
 .btn{@apply shadow-[0_5px_0_#075238] hover:-translate-y-0.5 hover:shadow-[0_7px_0_#075238] active:translate-y-1 active:shadow-none}
 .btn-alt{@apply shadow-[0_5px_0_#c3d6ea] hover:shadow-[0_7px_0_#c3d6ea]}
 }
+.reduce-motion *{animation:none!important;transition:none!important;scroll-behavior:auto!important}

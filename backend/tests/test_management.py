@@ -12,8 +12,9 @@ def client(app):
     return app.test_client()
 
 
-def login(client, email, password=PASSWORD):
-    return client.post(f"{API}/auth/login", json={"email": email, "password": password})
+def login(client, identifier, password=PASSWORD):
+    field = "email" if "@" in identifier else "username"
+    return client.post(f"{API}/auth/login", json={field: identifier, "password": password})
 
 
 def auth(client, email):
@@ -34,6 +35,11 @@ def body(name, **extra):
             "temporary_password": PASSWORD, **extra}
 
 
+def child_body(name, **extra):
+    return {"full_name": name, "username": name, "temporary_password": PASSWORD,
+            "school_cycle": "PRIMAIRE", "guardian_consent": True, **extra}
+
+
 def create(client, headers, path, data):
     response = client.post(f"{API}{path}", json=data, headers=headers)
     assert response.status_code == 201, response.json
@@ -47,7 +53,13 @@ def hospital(client, admin, name):
 
 
 def child(client, headers, name, grade=2):
-    return create(client, headers, "/hospital/children", body(name, school_grade=grade))
+    return create(client, headers, "/hospital/children", child_body(name, school_grade=grade))
+
+
+def teacher_body(client, admin, name, **extra):
+    """A teacher needs a hospital: create one for this teacher."""
+    record, _ = hospital(client, admin, f"{name}-chu")
+    return body(name, hospital_id=record["id"], **extra)
 
 
 def assert_error(response, status, code):
@@ -58,6 +70,8 @@ def assert_error(response, status, code):
     ("hospitals", {"institution_name": "CHU", "address": "Alger", "phone": "021"}, "HOSPITAL"),
     ("teachers", {"specialization": "French"}, "TEACHER")])
 def test_admin_manages_hospitals_and_teachers(client, admin, kind, fields, role):
+    if kind == "teachers":
+        fields = {**fields, "hospital_id": hospital(client, admin, "chu")[0]["id"]}
     record = create(client, admin, f"/admin/{kind}", body("one", **fields))
     assert record["user"]["role"] == role and record["user"]["is_active"]
     stored = db.session.get(User, record["user"]["id"])
@@ -100,16 +114,17 @@ def test_admin_users_and_own_account(client, admin):
 def test_hospital_manages_its_children(client, admin):
     record, headers = hospital(client, admin, "h1")
     kid = child(client, headers, "kid")
+    assert kid["user"]["username"] == "kid" and kid["user"]["email"] is None
     assert kid["hospital_id"] == record["id"] and kid["user"]["role"] == "CHILD"
     url = f"{API}/hospital/children/{kid['id']}"
     assert client.get(url, headers=headers).json == kid
     updated = client.put(url, headers=headers, json={
-        "full_name": "Kid", "email": "kid@example.test", "school_grade": 3,
+        "full_name": "Kid", "username": "kid", "school_cycle": "PRIMAIRE", "school_grade": 3,
         "date_of_birth": "2018-05-04"})
     assert (updated.json["school_grade"], updated.json["date_of_birth"]) == (3, "2018-05-04")
     off = client.patch(f"{url}/status", json={"is_active": False}, headers=headers)
     assert off.json["user"]["is_active"] is False
-    assert login(client, "kid@example.test").status_code == 401
+    assert login(client, "kid").status_code == 401
     # The admin can view and update children too.
     assert client.get(f"{API}/admin/children/{kid['id']}", headers=admin).status_code == 200
 
@@ -122,7 +137,8 @@ def test_hospitals_are_isolated(client, admin):
     assert [c["id"] for c in listing["items"]] == [mine["id"]] and listing["total"] == 1
 
     url = f"{API}/hospital/children/{theirs['id']}"
-    change = {"full_name": "Stolen", "email": "x@example.test", "school_grade": 1}
+    change = {"full_name": "Stolen", "username": "stolen", "school_cycle": "PRIMAIRE",
+              "school_grade": 1}
     for response in (client.get(url, headers=first),
                      client.put(url, json=change, headers=first),
                      client.patch(f"{url}/status", json={"is_active": False}, headers=first)):
@@ -136,19 +152,19 @@ def test_forbidden_fields_create_nothing(client, admin, extra):
     _, headers = hospital(client, admin, "h1")
     before = db.session.query(User).count()
     response = client.post(f"{API}/hospital/children", headers=headers,
-                           json=body("kid", school_grade=1, **extra))
+                           json=child_body("kid", school_grade=1, **extra))
     assert_error(response, 400, "invalid_request")
     assert db.session.query(User).count() == before
 
 
 @pytest.mark.parametrize("change", [
-    {"full_name": "  "}, {"full_name": 5}, {"email": "not-an-email"}, {"email": None},
+    {"full_name": "  "}, {"full_name": 5}, {"email": "kid@example.test"}, {"username": None},
     {"temporary_password": "short"}, {"temporary_password": None}, {"school_grade": 6},
     {"school_grade": "2"}, {"date_of_birth": "2999-01-01"}, {"date_of_birth": "04/05/2018"},
     {"full_name": "a\u0000b"}, {"full_name": "x" * 151}])
 def test_invalid_input(client, admin, change):
     _, headers = hospital(client, admin, "h1")
-    data = {**body("kid", school_grade=1), **change}
+    data = {**child_body("kid", school_grade=1), **change}
     assert_error(client.post(f"{API}/hospital/children", json=data, headers=headers),
                  400, "invalid_request")
 
@@ -162,22 +178,22 @@ def test_bad_requests(client, admin):
 
 def test_duplicate_emails(client, admin):
     record, headers = hospital(client, admin, "h1")
-    other = child(client, headers, "kid")
-    duplicate = body("x", email=" KID@example.test ")
+    create(client, admin, "/admin/teachers", teacher_body(client, admin, "kid"))
+    duplicate = body("x", email=" KID@example.test ", hospital_id=record["id"])
     assert_error(client.post(f"{API}/admin/teachers", json=duplicate, headers=admin),
                  409, "email_taken")
-    change = {"full_name": "H", "email": other["user"]["email"], "institution_name": "H"}
+    change = {"full_name": "H", "email": "kid@example.test", "institution_name": "H"}
     assert_error(client.put(f"{API}/admin/hospitals/{record['id']}", json=change, headers=admin),
                  409, "email_taken")
 
 
 def test_permissions(app, client, admin):
     _, hospital_headers = hospital(client, admin, "h1")
-    create(client, admin, "/admin/teachers", body("teacher"))
+    create(client, admin, "/admin/teachers", teacher_body(client, admin, "teacher"))
     child(client, hospital_headers, "kid")
     users = {"HOSPITAL": hospital_headers,
              "TEACHER": auth(client, "teacher@example.test"),
-             "CHILD": auth(client, "kid@example.test")}
+             "CHILD": auth(client, "kid")}
     routes = [(m, r.rule.replace(f"<int(max=2147483647):record_id>", "1"))
               for r in app.url_map.iter_rules() for m in r.methods - {"HEAD", "OPTIONS"}
               if r.rule.startswith((f"{API}/admin", f"{API}/hospital"))]

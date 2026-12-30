@@ -23,6 +23,10 @@ def app(tmp_path):
             pytest.fail("TEST_DATABASE_URL must point to an empty database")
         upgrade(directory=MIGRATIONS)
         yield app
+        db.session.rollback()
+        for table in reversed(db.metadata.sorted_tables):
+            db.session.execute(table.delete())
+        db.session.commit()
         db.session.remove()
         downgrade(directory=MIGRATIONS, revision="base")
         db.engine.dispose()
