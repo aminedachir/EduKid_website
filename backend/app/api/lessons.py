@@ -3,9 +3,10 @@
 Hospitals have no lesson route. Children read published lessons through
 child_lessons.py.
 
-A teacher reads all of their own lessons, but changes one only while assigned to
-its subject and level. The administrator manages every lesson; creating, moving
-and publishing one still need a usable assignment. For a teacher, status only
+A teacher reads all of their own lessons, but creates, edits and publishes one
+only while teaching.py permits its subject and level. The administrator manages
+every lesson; creating, moving and publishing one need the same permission for
+the lesson's teacher. For a teacher, status only
 moves forward: draft -> published -> archived (a draft may be archived directly).
 Only the administrator may return a published lesson to draft, or restore an
 archived one, which always comes back as a draft.
@@ -17,13 +18,13 @@ from sqlalchemy.orm import selectinload
 
 from ..authz import Permission, permission_required
 from ..extensions import db
-from ..models import (LESSON_STATUSES, SCHOOL_CYCLES, Lesson, Subject, TeacherProfile,
-                      TeacherSubjectAssignment as Assignment)
+from ..models import (LESSON_FORMATS, LESSON_STATUSES, SCHOOL_CYCLES, Hospital, Lesson,
+                      LessonResource, Subject, SubjectLevel, TeacherProfile, User)
 from ..teacher_access import active_hospital_teacher_required
+from ..teaching import may_teach
 from .accounts import (MAX_ID, ApiError, check_level, cycle, find, grade, invalid, json_body,
                        paginate, positive, register_errors, searchable, text)
-from .assignments import lock_subject, lock_teacher
-from .hospital_groups import lock_row, reference
+from .hospital_groups import lock_active_teacher, lock_row, reference
 
 admin_lessons_bp = Blueprint("admin_lessons", __name__)
 teacher_lessons_bp = Blueprint("teacher_lessons", __name__)
@@ -50,7 +51,13 @@ def optional_position(name, value):
     return None if value is None else position(name, value)
 
 
-FIELDS = {"subject_id": reference, "school_cycle": cycle, "school_grade": grade,
+def content_format(name, value):
+    if value is not None and value not in LESSON_FORMATS:
+        raise invalid(f"{name} must be one of: {', '.join(LESSON_FORMATS)}")
+    return value
+
+
+FIELDS = {"content_format": content_format, "subject_id": reference, "school_cycle": cycle, "school_grade": grade,
           "title": text(150), "description": text(2000, required=False),
           "display_order": position}
 NEW_FIELDS = {**FIELDS, "display_order": optional_position}
@@ -88,6 +95,7 @@ def hospital_json(hospital):
 def lesson_json(lesson):
     return {"hospital": hospital_json(lesson.teacher.hospital),
             "id": lesson.id, "title": lesson.title, "description": lesson.description,
+            "content_format": lesson.content_format,
             "status": lesson.status, "display_order": lesson.display_order,
             "subject": {"id": lesson.subject.id, "name": lesson.subject.name},
             "school_cycle": lesson.school_cycle, "school_grade": lesson.school_grade,
@@ -129,31 +137,58 @@ def show(record_id, status=200):
 
 # --- writing ------------------------------------------------------------------
 
-# Concurrency: the lesson is locked first, then what authorizes the change, in the
-# same order as the assignment routes. All held until commit.
+# Concurrency: the lesson is locked first, then what authorizes the change: the
+# teacher's account, the hospital's account and the subject. All held until commit.
 
-def lock_assignment(teacher_id, wanted):
-    """A usable assignment of this teacher to (subject_id, cycle, grade)."""
+def lock_teacher(teacher_id):
+    """An existing, active teacher of an active hospital."""
+    if db.session.get(TeacherProfile, teacher_id) is None:
+        raise ApiError(400, "invalid_teacher", "This teacher does not exist")
+    if not lock_active_teacher(teacher_id):
+        raise ApiError(400, "teacher_inactive", "This teacher's account is inactive")
+    hospital_user = (select(Hospital.user_id)
+                     .join(TeacherProfile, TeacherProfile.hospital_id == Hospital.id)
+                     .where(TeacherProfile.id == teacher_id).scalar_subquery())
+    if not lock_row(User, User.id == hospital_user, User.is_active.is_(True)):
+        raise ApiError(400, "hospital_inactive",
+                       "The teacher needs an assigned and active hospital")
+
+
+def lock_subject(subject_id, level):
+    """An active subject that is taught at this (cycle, grade)."""
+    if not lock_row(Subject, Subject.id == subject_id, Subject.is_active.is_(True)):
+        raise ApiError(400, "invalid_subject", "This subject does not exist or is inactive")
+    if db.session.get(SubjectLevel, (subject_id, *level)) is None:
+        raise ApiError(400, "level_unsupported", "The subject is not taught at this level")
+
+
+def lock_teaching(teacher_id, wanted):
+    """The teacher may write lessons for (subject_id, cycle, grade)."""
     subject_id, school_cycle, school_grade = wanted
     lock_teacher(teacher_id)
-    lock_subject(subject_id, [(school_cycle, school_grade)])
-    if not lock_row(Assignment, Assignment.teacher_id == teacher_id,
-                    Assignment.subject_id == subject_id,
-                    Assignment.school_cycle == school_cycle,
-                    Assignment.school_grade == school_grade):
+    lock_subject(subject_id, (school_cycle, school_grade))
+    if not may_teach(teacher_id, subject_id, school_cycle, school_grade):
+        # The code predates Phase 9.2 and is kept for existing clients.
         raise ApiError(403, "not_assigned",
-                       "The teacher is not assigned to this subject and level")
+                       "The teacher may not teach this subject at this level")
 
 
-def is_assigned(teacher_id, wanted):
-    """For changes by the teacher that withdraw or keep content as it is."""
-    subject_id, school_cycle, school_grade = wanted
-    if not lock_row(Assignment, Assignment.teacher_id == teacher_id,
-                    Assignment.subject_id == subject_id,
-                    Assignment.school_cycle == school_cycle,
-                    Assignment.school_grade == school_grade):
-        raise ApiError(403, "not_assigned",
-                       "The teacher is not assigned to this subject and level")
+def check_format(lesson):
+    """A lesson with a format holds no other main content, and is not published empty."""
+    wanted = lesson.content_format
+    if wanted is None:
+        return
+    present = set(db.session.scalars(
+        select(LessonResource.kind).where(LessonResource.lesson_id == lesson.id,
+                                          LessonResource.kind.in_(("pdf", "video")))))
+    if lesson.content:
+        present.add("text")
+    if present - {wanted}:
+        raise ApiError(409, "format_conflict",
+                       "The lesson holds content of another format than the chosen one")
+    if lesson.status == "published" and wanted not in present:
+        raise ApiError(409, "content_missing",
+                       "A published lesson needs the content of its format")
 
 
 def transaction(apply):
@@ -180,7 +215,7 @@ def create(teacher_id, data):
     wanted = target(data)
 
     def apply():
-        lock_assignment(teacher_id, wanted)
+        lock_teaching(teacher_id, wanted)
         if data["display_order"] is None:  # after the last one of the same target
             last = db.session.scalar(select(func.max(Lesson.display_order)).where(
                 Lesson.teacher_id == teacher_id, Lesson.subject_id == data["subject_id"],
@@ -197,6 +232,8 @@ def create(teacher_id, data):
 def update(lesson, by_teacher):
     data = json_body(FIELDS)
     check_level(data)
+    if data["content_format"] is None:
+        del data["content_format"]  # omitted: the lesson keeps its format
 
     def apply():
         locked(lesson)
@@ -204,12 +241,13 @@ def update(lesson, by_teacher):
             raise ApiError(409, "lesson_archived", "An archived lesson cannot be changed")
         old, new = current_target(lesson), target(data)
         if by_teacher:
-            # A teacher must still hold the assignment to edit the lesson at all.
-            lock_assignment(lesson.teacher_id, old)
+            # A teacher needs the current level too, to edit the lesson at all.
+            lock_teaching(lesson.teacher_id, old)
         if new != old:
-            lock_assignment(lesson.teacher_id, new)
+            lock_teaching(lesson.teacher_id, new)
         for name, value in data.items():
             setattr(lesson, name, value)
+        check_format(lesson)
 
     transaction(apply)
     db.session.expire(lesson)  # reload the subject relationship
@@ -222,15 +260,16 @@ def publish(lesson):
         if lesson.status == "archived":
             raise ApiError(409, "lesson_archived", "An archived lesson cannot be published")
         # Needed from everyone, also when it is already published.
-        lock_assignment(lesson.teacher_id, current_target(lesson))
+        lock_teaching(lesson.teacher_id, current_target(lesson))
         lesson.status = "published"
+        check_format(lesson)
 
     transaction(apply)
     return show(lesson.id)
 
 
 def unpublish(lesson):
-    """Published -> draft. It only withdraws content, so no assignment is needed."""
+    """Published -> draft. It only withdraws content, so no permission is needed."""
     def apply():
         locked(lesson)
         if lesson.status == "archived":
@@ -242,7 +281,7 @@ def unpublish(lesson):
 
 
 def restore(lesson):
-    """Archived -> draft. Publishing it again still needs a usable assignment."""
+    """Archived -> draft. Publishing it again still needs the permission."""
     def apply():
         locked(lesson)
         if lesson.status == "published":
@@ -253,11 +292,10 @@ def restore(lesson):
     return show(lesson.id)
 
 
-def archive(lesson, by_teacher):
+def archive(lesson):
+    """It only withdraws content, so a teacher may always archive their own lesson."""
     def apply():
         locked(lesson)
-        if by_teacher:
-            is_assigned(lesson.teacher_id, current_target(lesson))
         lesson.status = "archived"
 
     transaction(apply)
@@ -332,7 +370,7 @@ def publish_any(record_id):
 @admin_lessons_bp.post(f"/lessons/{ID}/archive")
 @admin_only
 def archive_any(record_id):
-    return archive(find(lessons(), Lesson, record_id), by_teacher=False)
+    return archive(find(lessons(), Lesson, record_id))
 
 
 @admin_lessons_bp.post(f"/lessons/{ID}/unpublish")
@@ -383,4 +421,4 @@ def publish_own(record_id):
 @teacher_lessons_bp.post(f"/lessons/{ID}/archive")
 @active_hospital_teacher_required
 def archive_own(record_id):
-    return archive(find(own_lessons(), Lesson, record_id), by_teacher=True)
+    return archive(find(own_lessons(), Lesson, record_id))

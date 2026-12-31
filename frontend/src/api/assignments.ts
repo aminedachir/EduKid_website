@@ -1,10 +1,9 @@
 import {api} from './client';
 import {Cycle,LEVELS} from './children';
-import type {SubjectLevel} from './subjects';
 
 export type Issue='teacher_inactive'|'hospital_inactive'|'no_hospital'|'subject_inactive'|'level_unsupported';
-// What a teacher receives about their own assignment.
-export type OwnAssignment={id:number;school_cycle:Cycle;school_grade:number;created_at:string;issues:Issue[];
+// Derived by the server from the teacher's groups: one subject at one level they may teach.
+export type OwnAssignment={id:string;school_cycle:Cycle;school_grade:number;issues:Issue[];
   subject:{id:number;name:string;is_active:boolean}};
 // The administrator and hospitals also receive who teaches.
 export type Assignment=OwnAssignment&{teacher:{id:number;full_name:string;is_active:boolean};
@@ -30,10 +29,12 @@ export async function listHospitalAssignments(query:AssignmentQuery,signal:Abort
 export async function listOwnAssignments(signal:AbortSignal){
   return (await api.get<{items:OwnAssignment[]}>('/teacher/assignments',{signal})).data.items;
 }
-export async function createAssignments(teacherId:number,subjectId:number,levels:SubjectLevel[]){
-  return (await api.post<{items:Assignment[]}>(URL,{teacher_id:teacherId,subject_id:subjectId,levels})).data.items;
+// Every page, for the pickers.
+export async function listTeacherTargets(teacherId:number,signal:AbortSignal){
+  const found:Assignment[]=[];
+  for(let page=1;;page++){
+    const data=await listAssignments({teacherId,page,perPage:100},signal);
+    found.push(...data.items);
+    if(!data.items.length||found.length>=data.total)return found;
+  }
 }
-export async function updateAssignment(id:number,subjectId:number,level:SubjectLevel){
-  return (await api.put<Assignment>(`${URL}/${id}`,{subject_id:subjectId,...level})).data;
-}
-export async function removeAssignment(id:number){await api.delete(`${URL}/${id}`)}

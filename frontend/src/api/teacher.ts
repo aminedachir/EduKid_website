@@ -1,9 +1,10 @@
 import {api} from './client';
 import type {Cycle} from './children';
+import type {Teaching} from './teaching';
 import type {AssignedHospital} from './teachers';
 
 export type TeacherProfile={full_name:string;email:string;is_active:boolean;created_at:string;
-  specialization:string|null;hospital:AssignedHospital|null};
+  specialization:string|null;hospital:AssignedHospital|null}&Teaching;
 // Read-only: the server takes the teacher and the hospital from the signed-in account.
 export async function getTeacherProfile(signal:AbortSignal){
   return (await api.get<TeacherProfile>('/teacher/profile',{signal})).data;

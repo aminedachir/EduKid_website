@@ -4,8 +4,8 @@ Children read them through child_lessons.py, which reuses the readers below.
 
 Content is a list of plain blocks, never HTML. Files are stored in the database and
 served only through these authenticated routes: they have no public address.
-Writing follows the lesson rules: never when archived, and a teacher must still
-hold the lesson's assignment.
+Writing follows the lesson rules: never when archived, a teacher must still be
+permitted to teach the lesson's subject and level, and the lesson keeps to its format.
 """
 import io
 import re
@@ -20,8 +20,9 @@ from ..extensions import db
 from ..models import RESOURCE_LINK_KINDS, Lesson, LessonResource, utcnow
 from ..teacher_access import active_hospital_teacher_required
 from .accounts import ApiError, find, invalid, json_body
-from .lessons import (ID, admin_lessons_bp, admin_only, current_target, lesson_json, lessons,
-                      lock_assignment, locked, own_lessons, teacher_lessons_bp, transaction)
+from .lessons import (ID, admin_lessons_bp, admin_only, check_format, current_target,
+                      lesson_json, lessons, lock_teaching, locked, own_lessons,
+                      teacher_lessons_bp, transaction)
 
 MAX_BLOCKS = 200
 MAX_ITEMS = 50
@@ -194,8 +195,9 @@ def write(lesson, by_teacher, apply):
         if lesson.status == "archived":
             raise ApiError(409, "lesson_archived", "An archived lesson cannot be changed")
         if by_teacher:
-            lock_assignment(lesson.teacher_id, current_target(lesson))
+            lock_teaching(lesson.teacher_id, current_target(lesson))
         apply()
+        check_format(lesson)
         lesson.updated_at = utcnow()
 
     transaction(change)

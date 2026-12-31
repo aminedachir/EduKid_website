@@ -1,6 +1,7 @@
 import {FormEvent,useState} from 'react';
 import {Pencil,Trash2} from 'lucide-react';
 import type {ContentApi,LessonContent,Resource,ResourceKind} from '../../api/lessonContent';
+import type {LessonFormat} from '../../api/lessons';
 import Modal,{secondaryButton} from '../admin/Modal';
 import {contentError} from './errors';
 import {formatSize,KINDS} from './LessonView';
@@ -10,8 +11,8 @@ const FILES={pdf:{accept:'.pdf,application/pdf',max:10},image:{accept:'.png,.jpg
 const isFile=(kind:ResourceKind):kind is 'pdf'|'image'=>kind==='pdf'||kind==='image';
 const icon='grid h-11 w-11 place-items-center rounded-full text-navy hover:bg-navy-soft';
 
-function AddForm({client,onChanged}:{client:ContentApi;onChanged:(content:LessonContent)=>void}){
-  const [kind,setKind]=useState<ResourceKind>('pdf');
+function AddForm({client,kinds,onChanged}:{client:ContentApi;kinds:ResourceKind[];onChanged:(content:LessonContent)=>void}){
+  const [kind,setKind]=useState<ResourceKind>(kinds[0]);
   const [name,setName]=useState('');
   const [address,setAddress]=useState('');
   const [file,setFile]=useState<File>();
@@ -38,7 +39,7 @@ function AddForm({client,onChanged}:{client:ContentApi;onChanged:(content:Lesson
     <h2 className="!text-xl sm:col-span-2">Ajouter une ressource</h2>
     <label className="font-semibold text-navy-dark">Type
       <select value={kind} onChange={e=>{setKind(e.target.value as ResourceKind);setFile(undefined);setRound(n=>n+1);setFailure('')}} className="field bg-white">
-        {(Object.keys(KINDS) as ResourceKind[]).map(value=><option key={value} value={value}>{KINDS[value].label}</option>)}</select></label>
+        {kinds.map(value=><option key={value} value={value}>{KINDS[value].label}</option>)}</select></label>
     <label className="font-semibold text-navy-dark">Nom
       <input value={name} maxLength={150} onChange={e=>setName(e.target.value)} className="field" autoComplete="off"/></label>
     {isFile(kind)?<label className="min-w-0 font-semibold text-navy-dark sm:col-span-2">Fichier ({FILES[kind].max} Mo au maximum)
@@ -81,7 +82,10 @@ function ResourceDialog({client,resource,remove,onClose,onChanged}:{client:Conte
   </Modal>);
 }
 
-export default function ResourceManager({client,resources,onChanged}:{client:ContentApi;resources:Resource[];
+// The kinds of resource each lesson format accepts; the server enforces the same.
+const ACCEPTED:Record<LessonFormat,ResourceKind[]>={pdf:['pdf','image','link'],video:['video','image','link'],text:['image','link']};
+
+export default function ResourceManager({client,format,resources,onChanged}:{client:ContentApi;format:LessonFormat|null;resources:Resource[];
   onChanged:(content:LessonContent)=>void}){
   const [dialog,setDialog]=useState<{resource:Resource;remove:boolean}>();
   return(<div className="grid gap-4">
@@ -93,7 +97,7 @@ export default function ResourceManager({client,resources,onChanged}:{client:Con
         <button type="button" className={icon} title="Modifier" aria-label={`Modifier : ${resource.name}`} onClick={()=>setDialog({resource,remove:false})}><Pencil aria-hidden size={18}/></button>
         <button type="button" className={icon} title="Supprimer" aria-label={`Supprimer : ${resource.name}`} onClick={()=>setDialog({resource,remove:true})}><Trash2 aria-hidden size={18}/></button>
       </li>)})}</ul>:<p>Aucune ressource pour le moment.</p>}
-    <AddForm client={client} onChanged={onChanged}/>
+    <AddForm key={format??'any'} client={client} kinds={format?ACCEPTED[format]:Object.keys(KINDS) as ResourceKind[]} onChanged={onChanged}/>
     {dialog&&<ResourceDialog client={client} {...dialog} onClose={()=>setDialog(undefined)} onChanged={onChanged}/>}
   </div>);
 }

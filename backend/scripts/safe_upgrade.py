@@ -34,7 +34,8 @@ FRENCH = "c4e9b7a15d32"  # before teacher subject assignments
 ASSIGNMENTS = "a9d3e5f17c84"  # before lessons
 LESSONS = "b7e2c4a91d36"  # before lesson content and resources
 LESSON_CONTENT = "c8f3a5d27e19"  # before lesson progress
-TARGET = "d2a7f4c91b36"
+PROGRESS = "d2a7f4c91b36"  # before the Algerian teaching system
+TARGET = "e5b9d1f7a320"
 NEW_TABLES = {"platform_settings", "user_preferences", "study_groups",
               "subjects", "subject_levels",
               "teacher_subject_assignments", "lessons", "lesson_resources",
@@ -118,7 +119,8 @@ def verify(before_path, after_path):
         raise Failed(f"Tables differ: {sorted(set(before) ^ set(after))}")
     # French is written only when upgrading from before its migration. Later, the
     # administrator may have renamed it or changed its levels: nothing may change.
-    seeding = revision(before_path) not in (FRENCH, ASSIGNMENTS, LESSONS, LESSON_CONTENT)
+    seeding = revision(before_path) not in (
+        FRENCH, ASSIGNMENTS, LESSONS, LESSON_CONTENT, PROGRESS)
     if seeding:
         verify_french(before, after)
     for table, rows in before.items():
@@ -191,6 +193,11 @@ def report(before, after):
     if unassigned:
         print(f"  {unassigned} teacher(s) without a hospital: "
               "assign one in the admin dashboard (Enseignants).")
+    incomplete = sum(t["teaching_cycle"] is None for t in after["teacher_profiles"])
+    if incomplete:
+        print(f"  {incomplete} teacher(s) without a teaching cycle: complete them in "
+              "the admin dashboard (Enseignants). Until then they cannot write lessons "
+              "and children do not see theirs.")
 
 
 def run(path, apply):
@@ -201,7 +208,7 @@ def run(path, apply):
         print("Already up to date.")
         return
     accepted = (BEFORE, PREVIOUS, SETTINGS, CONSENT, HOSPITAL_TEACHERS, GROUPS, SUBJECTS,
-                FRENCH, ASSIGNMENTS, LESSONS, LESSON_CONTENT)
+                FRENCH, ASSIGNMENTS, LESSONS, LESSON_CONTENT, PROGRESS)
     if current not in accepted:
         raise Failed(f"Expected one of the revisions {', '.join(accepted)}, found {current}")
 

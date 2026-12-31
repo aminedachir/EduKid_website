@@ -1,6 +1,6 @@
 import {FormEvent,useState} from 'react';
 import {Cycle,levelCode,levelLabel} from '../../../api/children';
-import {listAssignments} from '../../../api/assignments';
+import {listTeacherTargets} from '../../../api/teaching';
 import {Lesson,updateLesson} from '../../../api/lessons';
 import Modal,{secondaryButton} from '../../../components/admin/Modal';
 import {LoadFailed,useLoad} from '../../hospital/groups/shared';
@@ -17,9 +17,9 @@ export default function LessonForm({lesson,onClose,onSaved}:{lesson:Lesson;onClo
   const [failure,setFailure]=useState('');
   const [busy,setBusy]=useState(false);
 
-  // A lesson can only move to a subject and level assigned to its teacher.
-  const assigned=useLoad(signal=>listAssignments({teacherId:lesson.teacher.id,perPage:100},signal),String(lesson.teacher.id));
-  const targets:Target[]=[lesson,...(assigned.data?.items??[]).filter(a=>!a.issues.length&&keyOf(a)!==keyOf(lesson))];
+  // A lesson can only move to a subject and level its teacher may teach.
+  const assigned=useLoad(signal=>listTeacherTargets(lesson.teacher.id,signal),String(lesson.teacher.id));
+  const targets:Target[]=[lesson,...(assigned.data??[]).filter(a=>keyOf(a)!==keyOf(lesson))];
 
   async function submit(event:FormEvent){
     event.preventDefault();
@@ -44,8 +44,8 @@ export default function LessonForm({lesson,onClose,onSaved}:{lesson:Lesson;onClo
         <select value={target} onChange={e=>setTarget(e.target.value)} className="field bg-white">
           {targets.map(t=><option key={keyOf(t)} value={keyOf(t)}>{t.subject.name} : {levelLabel(t.school_cycle,t.school_grade)}</option>)}
         </select></label>
-      {assigned.failure?<LoadFailed text="Impossible de charger les affectations de l’enseignant." retry={assigned.reload}/>
-        :!assigned.data&&<p role="status" className="text-sm">Chargement des affectations…</p>}
+      {assigned.failure?<LoadFailed text="Impossible de charger les matières de l’enseignant." retry={assigned.reload}/>
+        :!assigned.data&&<p role="status" className="text-sm">Chargement des matières…</p>}
       <label className="font-semibold text-navy-dark">Ordre d’affichage
         <input type="number" min={0} step={1} inputMode="numeric" value={order} onChange={e=>setOrder(e.target.value)} className="field"/></label>
       {failure&&<p role="alert" className="!text-red-700">{failure}</p>}

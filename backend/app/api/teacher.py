@@ -11,8 +11,9 @@ from ..authz import roles_required
 from ..extensions import db
 from ..models import ChildProfile, Role, StudyGroup
 from ..teacher_access import active_hospital_teacher_required
+from ..teaching import teaching_targets
 from .accounts import (MAX_ID, ApiError, assigned_hospital_json, find, json_body,
-                       register_errors, save, text, user_json)
+                       register_errors, save, teaching_json, text, user_json)
 
 teacher_bp = Blueprint("teacher", __name__)
 register_errors(teacher_bp)
@@ -27,7 +28,7 @@ def profile_json():
     user = user_json(current_user)
     return jsonify(**{name: user[name] for name in
                       ("full_name", "email", "is_active", "created_at")},
-                   specialization=teacher.specialization,
+                   specialization=teacher.specialization, **teaching_json(teacher),
                    hospital=assigned_hospital_json(teacher.hospital))
 
 
@@ -51,6 +52,13 @@ def update_settings():
 
     save(apply)
     return profile_json()
+
+
+@teacher_bp.get("/teaching-targets")
+@active_hospital_teacher_required
+def list_targets():
+    # No parameters: the teacher comes from the signed-in account.
+    return jsonify(items=teaching_targets(current_user.teacher_profile.id))
 
 
 # Groups are read-only: the hospital manages them.

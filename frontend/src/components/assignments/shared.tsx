@@ -1,7 +1,5 @@
-import axios from 'axios';
 import {CYCLES,levelCode,levelLabel,yearsOf} from '../../api/children';
 import type {Issue,OwnAssignment} from '../../api/assignments';
-import {errorCode} from '../../pages/admin/hospitals/errors';
 import {select} from '../../pages/hospital/groups/shared';
 
 const ISSUES:Record<Issue,string>={teacher_inactive:'Enseignant inactif',hospital_inactive:'Établissement désactivé',
@@ -23,7 +21,7 @@ export function LevelFilter({value,onChange}:{value:string;onChange:(value:strin
   </select>);
 }
 
-/** One teacher's assignments, one block per subject. */
+/** What one teacher may teach, one block per subject. */
 export function BySubject({items}:{items:OwnAssignment[]}){
   const subjects=[...new Map(items.map(item=>[item.subject.id,item.subject])).values()];
   return(<ul className="grid gap-3">{subjects.map(subject=><li key={subject.id} className="min-w-0 rounded-2xl border border-navy/10 bg-white p-4">
@@ -33,19 +31,4 @@ export function BySubject({items}:{items:OwnAssignment[]}){
         <span className="font-semibold text-navy-dark">{levelLabel(item.school_cycle,item.school_grade)}</span>
         <Issues issues={item.issues}/></li>)}</ul>
   </li>)}</ul>);
-}
-
-const MESSAGES:Record<string,string>={
-  assignment_exists:'Cet enseignant a déjà cette affectation.',
-  invalid_teacher:'Cet enseignant n’existe plus.',
-  teacher_inactive:'Le compte de cet enseignant est inactif.',
-  hospital_inactive:'Cet enseignant doit être rattaché à un établissement actif.',
-  invalid_subject:'Cette matière n’existe pas ou est inactive.',
-  level_unsupported:'La matière n’est pas enseignée à ce niveau.'};
-
-export function assignmentError(error:unknown){
-  const status=axios.isAxiosError(error)?error.response?.status:undefined;
-  if(!status)return 'Serveur injoignable. Vérifiez la connexion, puis réessayez.';
-  if(status===404)return 'Cette affectation n’existe plus. Rechargez la page.';
-  return MESSAGES[errorCode(error)??'']??'Action impossible pour le moment. Réessayez.';
 }

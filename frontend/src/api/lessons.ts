@@ -3,13 +3,16 @@ import {Cycle,levelParams} from './children';
 
 export type LessonStatus='draft'|'published'|'archived';
 export type LessonAction='publish'|'unpublish'|'archive'|'restore';
-export type Lesson={id:number;title:string;description:string|null;status:LessonStatus;display_order:number;
+export type LessonFormat='text'|'pdf'|'video';
+export const FORMATS:Record<LessonFormat,string>={text:'Texte rédigé',pdf:'Document PDF',video:'Vidéo externe'};
+// content_format is null for lessons without a chosen format.
+export type Lesson={content_format:LessonFormat|null;id:number;title:string;description:string|null;status:LessonStatus;display_order:number;
   subject:{id:number;name:string};school_cycle:Cycle;school_grade:number;
   teacher:{id:number;full_name:string};
   hospital:{id:number;institution_name:string}|null; // the teacher's current hospital
   created_at:string;updated_at:string};
 export type LessonData={title:string;description:string|null;subject_id:number;school_cycle:Cycle;
-  school_grade:number;display_order:number};
+  school_grade:number;display_order:number;content_format?:LessonFormat}; // omitted: unchanged
 export type LessonList={items:Lesson[];page:number;per_page:number;total:number};
 export type LessonQuery={q:string;teacher:string;subject:string;level:string;status:''|LessonStatus;
   hospital:string;page:number};

@@ -1,11 +1,15 @@
 import {api} from './client';
 import type {User} from './client';
 import type {StatusFilter} from './hospitals';
+import type {Teaching} from './teaching';
 
 export type AssignedHospital={id:number;institution_name:string;is_active:boolean};
 // hospital is null only for accounts created before assignments existed.
-export type Teacher={id:number;specialization:string|null;hospital_id:number|null;hospital:AssignedHospital|null;user:User&{email:string;created_at:string}};
-export type TeacherFields={full_name:string;email:string;specialization:string|null;hospital_id:number};
+export type Teacher={id:number;specialization:string|null;hospital_id:number|null;hospital:AssignedHospital|null;
+  teaching_cycle:Teaching['teaching_cycle'];teacher_category:Teaching['teacher_category'];
+  teaching_subject_id:number|null;teaching_subject:Teaching['teaching_subject'];user:User&{email:string;created_at:string}};
+export type TeacherFields={full_name:string;email:string;specialization:string|null;hospital_id:number;
+  teaching_cycle:Teaching['teaching_cycle'];teacher_category:Teaching['teacher_category'];teaching_subject_id:number|null};
 export type TeacherList={items:Teacher[];page:number;per_page:number;total:number};
 
 export const PER_PAGE=20;

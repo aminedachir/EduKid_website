@@ -1,18 +1,18 @@
 import {Pencil} from 'lucide-react';
 import {levelLabel} from '../../../api/children';
-import type {OwnAssignment} from '../../../api/assignments';
-import {getOwnLesson,Lesson} from '../../../api/lessons';
+import type {TeachingTarget} from '../../../api/teaching';
+import {FORMATS,getOwnLesson,Lesson} from '../../../api/lessons';
 import Modal,{secondaryButton} from '../../../components/admin/Modal';
 import {LoadFailed,useLoad} from '../../hospital/groups/shared';
 import {formatDay,StatusBadge} from '../../admin/lessons/shared';
 import {rights,TEACHER_ACTIONS,TeacherAction} from './shared';
 
-export default function LessonDetails({id,assignments,onClose,onEdit,onAction}:{id:number;assignments?:OwnAssignment[];
+export default function LessonDetails({id,targets,onClose,onEdit,onAction}:{id:number;targets?:TeachingTarget[];
   onClose:()=>void;onEdit:(lesson:Lesson)=>void;onAction:(lesson:Lesson,action:TeacherAction)=>void}){
   const {data:lesson,failure,reload}=useLoad(signal=>getOwnLesson(id,signal),String(id));
-  const allowed=lesson&&assignments?rights(lesson,assignments):undefined;
+  const allowed=lesson&&targets?rights(lesson,targets):undefined;
   const rows=lesson?[['Matière',lesson.subject.name],['Niveau scolaire',levelLabel(lesson.school_cycle,lesson.school_grade)],
-    ['Ordre d’affichage',String(lesson.display_order)],['Créée le',formatDay(lesson.created_at)],
+    ['Format',lesson.content_format?FORMATS[lesson.content_format]:'Non défini'],['Ordre d’affichage',String(lesson.display_order)],['Créée le',formatDay(lesson.created_at)],
     ['Dernière mise à jour',formatDay(lesson.updated_at)]]:[];
 
   return(<Modal title={lesson?.title??'Fiche de la leçon'} onClose={onClose}>

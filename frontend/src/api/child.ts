@@ -3,7 +3,7 @@ import {api} from './client';
 // The server alone decides which lessons a child sees: nothing is filtered here.
 export type ProgressStatus='NOT_STARTED'|'IN_PROGRESS'|'COMPLETED';
 export type ChildLesson={id:number;title:string;description:string|null;display_order:number;
-  progress_status:ProgressStatus};
+  progress_status:ProgressStatus;subject:{id:number;name:string}};
 export type ProgressSummary={total:number;completed:number;in_progress:number;not_started:number;percentage:number};
 export type ChildLessonList={items:ChildLesson[];page:number;per_page:number;total:number};
 

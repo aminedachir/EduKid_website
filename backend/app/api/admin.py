@@ -7,6 +7,7 @@ from ..authz import Permission, permission_required, roles_required
 from ..extensions import db
 from ..models import ChildProfile, Hospital, Role, TeacherProfile, User
 from ..statistics import dashboard_statistics
+from ..teaching import teaching_targets
 from .accounts import (CHILDREN, HOSPITALS, MAX_ID, TEACHERS, ApiError, create_account,
                        filter_accounts, filter_child_fields, find, invalid, paginate,
                        positive, profile_json, register_errors,
@@ -75,6 +76,13 @@ register("teachers", TEACHERS, permission_required(Permission.MANAGE_TEACHERS),
 # Children are registered by their hospital, so the admin cannot create them.
 register("children", CHILDREN, roles_required(Role.ADMIN), can_create=False,
          filters=filter_children, serialize=admin_child_json)
+
+
+@admin_bp.get(f"/teachers/{ID}/teaching-targets")
+@permission_required(Permission.MANAGE_TEACHERS)
+def teacher_targets(record_id):
+    find(TEACHERS.query(), TeacherProfile, record_id)
+    return jsonify(items=teaching_targets(record_id))
 
 
 @admin_bp.get("/statistics")

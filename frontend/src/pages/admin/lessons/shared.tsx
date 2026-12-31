@@ -15,7 +15,7 @@ export function StatusBadge({status}:{status:LessonStatus}){
 
 export const ACTIONS:Record<LessonAction,{label:string;icon:LucideIcon;title:string;explain:string;done:string}>={
   publish:{label:'Publier',icon:Send,title:'Publier cette leçon ?',done:'publiée',
-    explain:'L’enseignant doit toujours être affecté à la matière et au niveau de la leçon.'},
+    explain:'L’enseignant doit pouvoir enseigner la matière à ce niveau.'},
   unpublish:{label:'Remettre en brouillon',icon:Undo2,title:'Remettre en brouillon ?',done:'remise en brouillon',
     explain:'La leçon ne sera plus publiée. Vous pourrez la publier de nouveau.'},
   archive:{label:'Archiver',icon:Archive,title:'Archiver cette leçon ?',done:'archivée',
@@ -27,7 +27,9 @@ export const actionsFor=({status}:Lesson):LessonAction[]=>
   status==='draft'?['publish','archive']:status==='published'?['unpublish','archive']:['restore'];
 
 const MESSAGES:Record<string,string>={
-  not_assigned:'L’enseignant n’est pas affecté à cette matière et à ce niveau.',
+  not_assigned:'L’enseignant ne peut pas enseigner cette matière à ce niveau.',
+  format_conflict:'Le contenu ne correspond pas au format de la leçon. Retirez d’abord le contenu de l’autre format.',
+  content_missing:'Une leçon publiée doit contenir son texte, son PDF ou sa vidéo, selon son format.',
   invalid_teacher:'Cet enseignant n’existe plus.',
   teacher_inactive:'Le compte de l’enseignant est désactivé.',
   hospital_inactive:'L’enseignant doit être rattaché à un hôpital actif.',

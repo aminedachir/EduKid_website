@@ -8,7 +8,8 @@ from sqlalchemy.exc import IntegrityError
 
 from ..authz import Permission, permission_required
 from ..extensions import db
-from ..models import SCHOOL_CYCLES, Subject, SubjectLevel, utcnow
+from ..models import LANGUAGE_KEYS, SCHOOL_CYCLES, Subject, SubjectLevel, utcnow
+from ..teaching import LANGUAGE_PRIMARY_GRADES
 from .accounts import (MAX_ID, ApiError, check_level, cycle, find, grade, invalid,
                        json_body, paginate, register_errors, set_status, text)
 from .hospital_groups import lock_row, name_key
@@ -83,7 +84,14 @@ def commit(key):
         raise ApiError(409, "conflict", "The subject conflicts with existing data") from None
 
 
+def check_language_levels(language, wanted):
+    if language and any(cycle == "PRIMAIRE" and grade not in LANGUAGE_PRIMARY_GRADES
+                        for cycle, grade in wanted):
+        raise ApiError(400, "language_level", "French and English start in 3AP")
+
+
 def set_fields(subject, data, key):
+    check_language_levels(subject.language or LANGUAGE_KEYS.get(key), data["levels"])
     subject.name, subject.name_key = data["name"], key
     subject.description = data["description"]
     # Keep the rows that stay; only the differences are written.

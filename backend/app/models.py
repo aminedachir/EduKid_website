@@ -16,6 +16,18 @@ SCHOOL_LEVEL_CHECK = " OR ".join(
     for cycle, years in SCHOOL_CYCLES.items())
 
 
+# Primary teacher categories. MIDDLE and SECONDARY teachers have a subject instead.
+TEACHER_CATEGORIES = ("GENERAL", "FRENCH", "ENGLISH")
+# Normalized subject names (accents removed) that make a subject French or English.
+LANGUAGE_KEYS = {
+    **dict.fromkeys(("french", "francais", "langue francaise", "الفرنسية", "اللغة الفرنسية"),
+                    "FRENCH"),
+    **dict.fromkeys(("english", "anglais", "langue anglaise", "الانجليزية",
+                     "اللغة الانجليزية"), "ENGLISH"),
+}
+LESSON_FORMATS = ("text", "pdf", "video")
+
+
 class Role(str, enum.Enum):
     ADMIN = "ADMIN"
     HOSPITAL = "HOSPITAL"
@@ -209,9 +221,16 @@ class TeacherProfile(db.Model):
     # Exactly one hospital per teacher. Empty only for accounts created before
     # this column existed, until the administrator assigns one.
     hospital_id = db.Column(db.Integer, db.ForeignKey("hospitals.id"), index=True)
+    # What the teacher may teach (see teaching.py). The cycle uses the same codes as
+    # children: PRIMAIRE (primary), CEM (middle) and LYCEE (secondary). Empty only for
+    # earlier accounts, which may not write lessons until the administrator fills it.
+    teaching_cycle = db.Column(db.String(10))
+    teacher_category = db.Column(db.String(10))  # PRIMAIRE only
+    teaching_subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"))  # CEM, LYCEE
     created_at = timestamp()
 
     user = db.relationship("User", back_populates="teacher_profile")
+    teaching_subject = db.relationship("Subject", viewonly=True)
     hospital = db.relationship("Hospital", back_populates="teachers")
 
     @validates("user")
@@ -299,12 +318,21 @@ class Subject(db.Model):
     name = db.Column(db.String(100), nullable=False)
     # The name without case, accents or extra spaces: what must be unique.
     name_key = db.Column(db.Text, nullable=False, unique=True)
+    # "FRENCH" or "ENGLISH" for those languages, else empty. Set from the name and
+    # never cleared, so that renaming French does not open it to other teachers.
+    language = db.Column(db.String(10))
     description = db.Column(db.String(500))
     is_active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     created_at = timestamp()
     updated_at = timestamp(onupdate=utcnow)
 
     levels = db.relationship("SubjectLevel", cascade="all, delete-orphan", lazy="selectin")
+
+    @validates("name_key")
+    def mark_language(self, _key, value):
+        if value in LANGUAGE_KEYS:
+            self.language = LANGUAGE_KEYS[value]
+        return value
 
 
 class SubjectLevel(db.Model):
@@ -319,7 +347,9 @@ class SubjectLevel(db.Model):
 
 
 class TeacherSubjectAssignment(db.Model):
-    """A teacher teaches one subject at one school level.
+    """Before Phase 9.2: one subject at one level. Kept so no data is lost.
+
+    It no longer grants or restricts anything: see teaching.py.
 
     Independent of study groups. Kept when the teacher, the hospital or the
     subject is deactivated, or the subject loses the level: whether it is usable
@@ -352,9 +382,7 @@ LESSON_STATUSES = ("draft", "published", "archived")
 class Lesson(db.Model):
     """A lesson written by one teacher for one subject at one school level.
 
-    No hospital column: like assignments, a lesson follows its teacher. No foreign
-    key to the assignment either, so removing an assignment keeps the lessons.
-    Archived, never deleted.
+    No hospital column: a lesson follows its teacher. Archived, never deleted.
     """
 
     __tablename__ = "lessons"
@@ -377,6 +405,8 @@ class Lesson(db.Model):
     display_order = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     created_at = timestamp()
     updated_at = timestamp(onupdate=utcnow)
+    # One of LESSON_FORMATS; empty for lessons without a chosen format.
+    content_format = db.Column(db.String(10))
 
     # Validated blocks (see api/lesson_content.py). Deferred: lists never load it.
     content = db.deferred(db.Column(db.JSON(none_as_null=True)))

@@ -41,12 +41,12 @@ export default function Dashboard(){
       </div>
     </header>
 
-    <ProgressOverview data={summary.data} failed={!!summary.failure} retry={summary.reload}/>
+    {!failure&&<ProgressOverview data={summary.data} failed={!!summary.failure} retry={summary.reload}/>}
 
     <section aria-labelledby="mes-lecons" className="grid grid-cols-1 gap-5">
       <h2 id="mes-lecons" ref={heading} tabIndex={-1} className="scroll-mt-28">Mes leçons</h2>
       {failure?<ChildNotice alert level={3} {...problem(error)}>
-        <button type="button" className="btn" onClick={reload}>Réessayer</button></ChildNotice>
+        <button type="button" className="btn" onClick={()=>{reload();summary.reload()}}>Réessayer</button></ChildNotice>
       :!data||beyond||(loading&&data.page!==page)?<div role="status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <span className="sr-only">Chargement de tes leçons…</span>
         {[1,2,3].map(n=><div key={n} aria-hidden className="h-48 animate-pulse rounded-2xl bg-white motion-reduce:animate-none"/>)}</div>

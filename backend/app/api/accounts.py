@@ -4,13 +4,13 @@ import unicodedata
 from datetime import date
 
 from flask import jsonify, request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import contains_eager, selectinload
 
 from ..extensions import db
-from ..models import (SCHOOL_CYCLES, USERNAME_PATTERN, ChildProfile, Hospital, Role,
-                      StudyGroup, TeacherProfile, User, utcnow)
+from ..models import (SCHOOL_CYCLES, TEACHER_CATEGORIES, USERNAME_PATTERN, ChildProfile,
+                      Hospital, Role, StudyGroup, Subject, TeacherProfile, User, utcnow)
 
 MAX_ID = 2_147_483_647
 
@@ -78,6 +78,52 @@ def hospital_reference(name, value):
     if type(value) is not int or not 1 <= value <= MAX_ID:
         raise invalid(f"{name} is required and must be a hospital id")
     return value
+
+
+def optional(parse):
+    return lambda name, value: None if value is None else parse(name, value)
+
+
+def category(name, value):
+    if not isinstance(value, str) or value not in TEACHER_CATEGORIES:
+        raise invalid(f"{name} must be one of: {', '.join(TEACHER_CATEGORIES)}")
+    return value
+
+
+def subject_reference(name, value):
+    if type(value) is not int or not 1 <= value <= MAX_ID:
+        raise invalid(f"{name} must be a subject id")
+    return value
+
+
+def check_teaching(data, current=None):
+    """A primary teacher has a category; a middle or secondary teacher has one subject."""
+    chosen, kind = data["teaching_cycle"], data["teacher_category"]
+    subject_id = data["teaching_subject_id"]
+    if chosen is None:
+        raise invalid("teaching_cycle is required")
+    if chosen == "PRIMAIRE":
+        if kind is None or subject_id is not None:
+            raise invalid("A primary teacher needs teacher_category and no teaching subject")
+        return
+    if kind is not None or subject_id is None:
+        raise invalid("A middle or secondary teacher needs teaching_subject_id and no category")
+    # Keeping the current subject is allowed, even one deactivated since.
+    if current and (chosen, subject_id) == (current.teaching_cycle, current.teaching_subject_id):
+        return
+    subject = db.session.get(Subject, subject_id)
+    if subject is None or not subject.is_active:
+        raise ApiError(400, "invalid_subject", "This subject does not exist or is inactive")
+    if not any(level.school_cycle == chosen for level in subject.levels):
+        raise ApiError(400, "level_unsupported", "The subject is not taught in this cycle")
+
+
+def teaching_json(teacher):
+    subject = teacher.teaching_subject
+    return {"teaching_cycle": teacher.teaching_cycle,
+            "teacher_category": teacher.teacher_category,
+            "teaching_subject_id": teacher.teaching_subject_id,
+            "teaching_subject": subject and {"id": subject.id, "name": subject.name}}
 
 
 def check_hospital(data, current=None):
@@ -165,14 +211,17 @@ class AccountType:
                  .options(contains_eager(self.model.user)).order_by(self.model.id))
         if self.role is Role.TEACHER:
             query = query.options(selectinload(TeacherProfile.hospital)
-                                  .selectinload(Hospital.user))
+                                  .selectinload(Hospital.user),
+                                  selectinload(TeacherProfile.teaching_subject))
         return query
 
 
 HOSPITALS = AccountType(Hospital, Role.HOSPITAL, {
     "institution_name": text(200), "address": text(300, False), "phone": text(30, False)})
 TEACHERS = AccountType(TeacherProfile, Role.TEACHER, {
-    "specialization": text(150, False), "hospital_id": hospital_reference})
+    "specialization": text(150, False), "hospital_id": hospital_reference,
+    "teaching_cycle": optional(cycle), "teacher_category": optional(category),
+    "teaching_subject_id": optional(subject_reference)})
 CHILDREN = AccountType(ChildProfile, Role.CHILD, {
     "school_cycle": cycle, "school_grade": grade, "date_of_birth": birth_date})
 
@@ -197,6 +246,7 @@ def profile_json(kind, profile):
         data[name] = value.isoformat() if isinstance(value, date) else value
     if kind is TEACHERS:
         data["hospital"] = assigned_hospital_json(profile.hospital)
+        data.update(teaching_json(profile))
     if kind is CHILDREN:
         data["hospital_id"] = profile.hospital_id
         given = profile.guardian_consent_at
@@ -315,6 +365,8 @@ def create_account(kind, serialize=None, **links):
     data = json_body({**kind.user_fields, **kind.fields, **extra})
     check_level(data)
     check_hospital(data)
+    if kind is TEACHERS:
+        check_teaching(data)
     ensure_identity_free(kind.identity, data[kind.identity])
 
     def apply():
@@ -338,16 +390,23 @@ def update_account(kind, profile, serialize=None):
     check_level(data)
     if kind is TEACHERS:
         check_hospital(data, current=profile.hospital_id)
+        check_teaching(data, current=profile)
     check_groups(kind, data, profile)
     ensure_identity_free(kind.identity, data[kind.identity], profile.user_id)
 
     def apply():
+        if kind is TEACHERS:  # a lesson being written by this teacher waits, or we do
+            db.session.execute(update(User).where(User.id == profile.user_id)
+                               .values(updated_at=User.updated_at)
+                               .execution_options(synchronize_session=False))
         profile.user.full_name = data["full_name"]
         setattr(profile.user, kind.identity, data[kind.identity])
         for name in kind.fields:
             setattr(profile, name, data[name])
 
     save(apply)
+    if kind is TEACHERS:
+        db.session.expire(profile, ["teaching_subject"])
     return jsonify(serialize(profile) if serialize else profile_json(kind, profile))
 
 

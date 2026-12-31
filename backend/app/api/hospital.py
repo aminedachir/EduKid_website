@@ -9,7 +9,7 @@ from ..models import ChildProfile, Role, TeacherProfile, User
 from ..statistics import hospital_statistics
 from .accounts import (CHILDREN, MAX_ID, TEACHERS, ApiError, create_account,
                        filter_accounts, filter_child_fields, find, invalid, json_body,
-                       paginate, positive, profile_json, register_errors, save, set_status, text,
+                       paginate, positive, profile_json, register_errors, save, set_status, teaching_json, text,
                        update_account, user_json)
 from .settings import contact_phone
 
@@ -150,7 +150,7 @@ def own_teachers():
 def teacher_json(teacher):
     return {"id": teacher.id, "full_name": teacher.user.full_name,
             "email": teacher.user.email, "specialization": teacher.specialization,
-            "is_active": teacher.user.is_active}
+            "is_active": teacher.user.is_active, **teaching_json(teacher)}
 
 
 @hospital_bp.get("/teachers")

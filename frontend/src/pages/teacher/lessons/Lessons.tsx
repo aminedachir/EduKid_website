@@ -2,7 +2,7 @@ import {useCallback,useEffect,useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {BookOpen,CheckCircle2,Eye,Pencil,Plus,RefreshCw,Search,X} from 'lucide-react';
 import {levelCode,levelLabel,LEVELS} from '../../../api/children';
-import {listOwnAssignments} from '../../../api/assignments';
+import {listOwnTargets} from '../../../api/teaching';
 import {Lesson,LessonList,listOwnLessons,listOwnLessonSubjects,OwnLessonQuery,PER_PAGE} from '../../../api/lessons';
 import {secondaryButton} from '../../../components/admin/Modal';
 import {formatNumber} from '../../../components/admin/BarList';
@@ -30,7 +30,7 @@ export default function Lessons(){
   const [version,setVersion]=useState(0);
   const [dialog,setDialog]=useState<Dialog>();
   const [notice,setNotice]=useState('');
-  const assignments=useLoad(listOwnAssignments,`assignments-${version}`);
+  const targets=useLoad(listOwnTargets,`targets-${version}`);
   const lessonSubjects=useLoad(listOwnLessonSubjects,`subjects-${version}`);
   const reload=useCallback(()=>setVersion(n=>n+1),[]);
   const close=()=>setDialog(undefined);
@@ -60,9 +60,9 @@ export default function Lessons(){
   const reset=()=>{setSearch('');setQuery(EMPTY)};
   const filtered=(['q','subject','level','status'] as const).some(key=>query[key]!=='');
   const pages=data?Math.max(1,Math.ceil(data.total/PER_PAGE)):1;
-  const canCreate=!!assignments.data?.some(a=>!a.issues.length);
+  const canCreate=!!targets.data?.length;
 
-  const subjects=[...new Map([...(assignments.data??[]).map(a=>a.subject),...(lessonSubjects.data??[])]
+  const subjects=[...new Map([...(targets.data??[]).map(a=>a.subject),...(lessonSubjects.data??[])]
     .map(s=>[s.id,s.name] as const))].sort((a,b)=>a[1].localeCompare(b[1],'fr'));
   const selects:{key:'subject'|'level'|'status';label:string;all:string;options:[string,string][]}[]=[
     {key:'subject',label:'Matière',all:'Toutes les matières',options:subjects.map(([id,name])=>[String(id),name])},
@@ -70,7 +70,7 @@ export default function Lessons(){
     {key:'status',label:'État',all:'Tous les états',options:Object.entries(STATUS).map(([value,s])=>[value,s.label])}];
 
   const actions=(lesson:Lesson)=>{
-    const allowed=assignments.data?rights(lesson,assignments.data):undefined;
+    const allowed=targets.data?rights(lesson,targets.data):undefined;
     const items=[
       {label:'Voir',icon:Eye,run:()=>open({type:'details',id:lesson.id})},
       {label:'Contenu, ressources et aperçu',icon:BookOpen,run:()=>navigate(`${teacherPath('lecons')}/${lesson.id}/contenu`)},
@@ -82,7 +82,7 @@ export default function Lessons(){
       className="grid h-11 w-11 place-items-center rounded-full text-navy transition-colors hover:bg-navy-soft"><Icon aria-hidden size={18}/></button>)}</div>);
   };
   const note=(lesson:Lesson)=>{
-    const text=assignments.data&&rights(lesson,assignments.data).blocked;
+    const text=targets.data&&rights(lesson,targets.data).blocked;
     return text?<span className="mt-1 block text-sm font-normal text-slate-500">{text}</span>:null;
   };
   const level=(lesson:Lesson)=>levelCode(lesson.school_cycle,lesson.school_grade);
@@ -93,8 +93,8 @@ export default function Lessons(){
       <button type="button" disabled={!canCreate} className="btn shrink-0 justify-center gap-2 disabled:opacity-60" onClick={()=>open({type:'create'})}>
         <Plus aria-hidden size={18}/>Créer une leçon</button>
     </div>
-    {assignments.failure?<LoadFailed text="Impossible de charger vos affectations. Les leçons sont en lecture seule." retry={assignments.reload}/>
-      :assignments.data&&!canCreate&&<p className={`${panel} p-4`}>Pour créer une leçon, l’administrateur doit d’abord vous affecter une matière et un niveau.</p>}
+    {targets.failure?<LoadFailed text="Impossible de charger vos matières. Les leçons sont en lecture seule." retry={targets.reload}/>
+      :targets.data&&!canCreate&&<p className={`${panel} p-4`}>Aucune matière active ne correspond à votre profil d’enseignement. Contactez l’administrateur.</p>}
 
     <div role="status">{notice&&<div className="flex items-center gap-3 rounded-2xl border border-leaf/30 bg-leaf-soft px-4 py-3 text-leaf-dark">
       <CheckCircle2 aria-hidden className="shrink-0"/><p className="min-w-0 flex-1 break-words !text-leaf-dark">{notice}</p>
@@ -159,11 +159,11 @@ export default function Lessons(){
       </>}
     </div>}
 
-    {dialog?.type==='create'&&assignments.data&&<LessonForm assignments={assignments.data} onClose={close}
+    {dialog?.type==='create'&&targets.data&&<LessonForm targets={targets.data} onClose={close}
       onSaved={l=>saved(`La leçon « ${l.title} » a été enregistrée en brouillon.`)}/>}
-    {dialog?.type==='edit'&&assignments.data&&<LessonForm lesson={dialog.lesson} assignments={assignments.data} onClose={close}
+    {dialog?.type==='edit'&&targets.data&&<LessonForm lesson={dialog.lesson} targets={targets.data} onClose={close}
       onSaved={l=>saved(`« ${l.title} » a été mise à jour.`)}/>}
-    {dialog?.type==='details'&&<LessonDetails id={dialog.id} assignments={assignments.data} onClose={close}
+    {dialog?.type==='details'&&<LessonDetails id={dialog.id} targets={targets.data} onClose={close}
       onEdit={lesson=>setDialog({type:'edit',lesson})} onAction={(lesson,action)=>setDialog({type:'action',lesson,action})}/>}
     {dialog?.type==='action'&&<ActionDialog lesson={dialog.lesson} action={dialog.action} onClose={close}
       onDone={l=>saved(`La leçon « ${l.title} » a été ${TEACHER_ACTIONS[dialog.action].done}.`)}/>}

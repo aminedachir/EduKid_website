@@ -2,6 +2,7 @@ import {api} from './client';
 import {Cycle,levelParams} from './children';
 import type {Role,User} from './client';
 import type {StatusFilter} from './hospitals';
+import type {Teaching} from './teaching';
 
 export type OwnChild={id:number;school_cycle:Cycle;school_grade:number;date_of_birth:string|null;
   guardian_consent_at:string|null;group:{id:number;name:string}|null;
@@ -58,7 +59,7 @@ export async function updateHospitalSettings(data:HospitalChanges){
   return (await api.put<HospitalSettings>('/hospital/settings',data)).data;
 }
 
-export type HospitalTeacher={id:number;full_name:string;email:string;specialization:string|null;is_active:boolean};
+export type HospitalTeacher={id:number;full_name:string;email:string;specialization:string|null;is_active:boolean}&Teaching;
 export async function listHospitalTeachers(q:string,status:'all'|'active'|'inactive',page:number,perPage:number,signal:AbortSignal){
   const params={q:q||undefined,status:status==='all'?undefined:status,page,per_page:perPage};
   return (await api.get<{items:HospitalTeacher[];page:number;total:number}>('/hospital/teachers',{params,signal})).data;

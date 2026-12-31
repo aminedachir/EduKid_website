@@ -1,14 +1,14 @@
 import {FormEvent,useState} from 'react';
 import {levelLabel} from '../../../api/children';
-import type {OwnAssignment} from '../../../api/assignments';
-import {createOwnLesson,Lesson,updateOwnLesson} from '../../../api/lessons';
+import type {TeachingTarget} from '../../../api/teaching';
+import {createOwnLesson,FORMATS,Lesson,LessonFormat,updateOwnLesson} from '../../../api/lessons';
 import Modal,{secondaryButton} from '../../../components/admin/Modal';
 import {targetKey,teacherError} from './shared';
 
 /** Creates a draft, or edits a lesson's metadata without changing its status. */
-export default function LessonForm({lesson,assignments,onClose,onSaved}:{lesson?:Lesson;assignments:OwnAssignment[];
+export default function LessonForm({lesson,targets,onClose,onSaved}:{lesson?:Lesson;targets:TeachingTarget[];
   onClose:()=>void;onSaved:(saved:Lesson)=>void}){
-  const targets=assignments.filter(a=>!a.issues.length);
+  const [format,setFormat]=useState<LessonFormat|''>(lesson?lesson.content_format??'':'text');
   const [title,setTitle]=useState(lesson?.title??'');
   const [description,setDescription]=useState(lesson?.description??'');
   const [order,setOrder]=useState(lesson?String(lesson.display_order):'');
@@ -26,7 +26,7 @@ export default function LessonForm({lesson,assignments,onClose,onSaved}:{lesson?
       setFailure('L’ordre d’affichage doit être un nombre entier positif ou nul.');return}
     setFailure('');setBusy(true);
     const data={title:title.trim(),description:description.trim()||null,subject_id:chosen.subject.id,
-      school_cycle:chosen.school_cycle,school_grade:chosen.school_grade};
+      school_cycle:chosen.school_cycle,school_grade:chosen.school_grade,content_format:format||undefined};
     try{onSaved(lesson?await updateOwnLesson(lesson.id,{...data,display_order:position??lesson.display_order})
       :await createOwnLesson({...data,display_order:position}))}
     catch(error){setFailure(teacherError(error));setBusy(false)}
@@ -40,8 +40,13 @@ export default function LessonForm({lesson,assignments,onClose,onSaved}:{lesson?
         <textarea rows={4} maxLength={2000} value={description} onChange={e=>setDescription(e.target.value)} className="field"/></label>
       <label className="font-semibold text-navy-dark">Matière et niveau
         <select value={target} required onChange={e=>setTarget(e.target.value)} className="field bg-white">
-          <option value="">Choisir parmi vos affectations…</option>
-          {targets.map(a=><option key={a.id} value={targetKey(a)}>{a.subject.name} : {levelLabel(a.school_cycle,a.school_grade)}</option>)}
+          <option value="">Choisir une matière et un niveau…</option>
+          {targets.map(a=><option key={targetKey(a)} value={targetKey(a)}>{a.subject.name} : {levelLabel(a.school_cycle,a.school_grade)}</option>)}
+        </select></label>
+      <label className="font-semibold text-navy-dark">Format de la leçon
+        <select value={format} onChange={e=>setFormat(e.target.value as LessonFormat|'')} className="field bg-white">
+          {lesson&&!lesson.content_format&&<option value="">Non défini</option>}
+          {Object.entries(FORMATS).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select></label>
       <label className="font-semibold text-navy-dark">Ordre d’affichage<span className="font-normal text-slate-500"> (facultatif)</span>
         <input type="number" min={0} step={1} inputMode="numeric" value={order} onChange={e=>setOrder(e.target.value)} className="field"/></label>

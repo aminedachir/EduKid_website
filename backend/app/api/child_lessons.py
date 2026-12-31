@@ -7,29 +7,27 @@ A lesson is available to a child only when all of this holds, checked on every
 request, from the database:
 
 * it is published;
-* it is written by the teacher of the child's study group, and that group belongs
-  to the child's hospital and school level;
-* that teacher is active, still belongs to the hospital and is still assigned to
-  the lesson's subject and level;
-* its subject is French, active and taught at that level;
-* it is at the child's school level.
+* it is at the child's school cycle and grade;
+* its author is an active teacher of the child's hospital who may teach its
+  subject at that level (see teaching.py).
 
-A child without a group has no teacher, so no lesson. The child, the hospital and
-the group come from the account, never from the request. A lesson outside this
-scope answers 404, like one that does not exist.
+Study groups play no part: every eligible lesson of the hospital is available.
+The child and the hospital come from the account, never from the request. A lesson
+outside this scope answers 404, like one that does not exist.
 """
 from functools import wraps
 
 from flask import Blueprint, jsonify
 from flask_jwt_extended import current_user
 from sqlalchemy import exists, func, select
+from sqlalchemy.orm import selectinload
 
 from ..auth_callbacks import error
 from ..authz import Permission, permission_required
 from ..extensions import db
-from ..models import (COMPLETED, IN_PROGRESS, Lesson, LessonProgress, StudyGroup, Subject,
-                      SubjectLevel, TeacherProfile,
-                      TeacherSubjectAssignment as Assignment, User)
+from ..models import (COMPLETED, IN_PROGRESS, Lesson, LessonProgress, Subject, SubjectLevel,
+                      TeacherProfile, User)
+from ..teaching import permits
 from .accounts import find, paginate, register_errors
 from .lesson_content import RESOURCE, resource_json, resources_of, send_resource
 from .lessons import ID
@@ -38,10 +36,6 @@ from .progress import (NOT_STARTED, mark_completed, mark_opened, progress_json,
 
 child_bp = Blueprint("child", __name__)
 register_errors(child_bp)
-
-# The normalized names of the French subject (see the French subject migration).
-FRENCH_KEYS = ("french", "francais")
-
 
 def child_required(view):
     """CHILD only, with a profile in an active hospital."""
@@ -61,35 +55,21 @@ def child_required(view):
 def available_lessons():
     """The only source of lessons for a child: every route here goes through it."""
     child = current_user.child_profile
-    own_group_teacher = exists().where(
-        StudyGroup.id == child.group_id,
-        StudyGroup.hospital_id == child.hospital_id,
-        StudyGroup.school_cycle == child.school_cycle,
-        StudyGroup.school_grade == child.school_grade,
-        StudyGroup.teacher_id == Lesson.teacher_id)
-    active_teacher = exists().where(
+    eligible_author = exists().where(
         TeacherProfile.id == Lesson.teacher_id,
         TeacherProfile.hospital_id == child.hospital_id,
         TeacherProfile.user_id == User.id,
-        User.is_active.is_(True))
-    french = exists().where(
+        User.is_active.is_(True),
         Subject.id == Lesson.subject_id,
-        Subject.name_key.in_(FRENCH_KEYS),
-        Subject.is_active.is_(True),
-        SubjectLevel.subject_id == Subject.id,
         SubjectLevel.school_cycle == Lesson.school_cycle,
-        SubjectLevel.school_grade == Lesson.school_grade)
-    assigned = exists().where(
-        Assignment.teacher_id == Lesson.teacher_id,
-        Assignment.subject_id == Lesson.subject_id,
-        Assignment.school_cycle == Lesson.school_cycle,
-        Assignment.school_grade == Lesson.school_grade)
-    return (select(Lesson)
+        SubjectLevel.school_grade == Lesson.school_grade,
+        *permits())
+    return (select(Lesson).options(selectinload(Lesson.subject))
             .where(Lesson.status == "published",
                    Lesson.school_cycle == child.school_cycle,
                    Lesson.school_grade == child.school_grade,
-                   own_group_teacher, active_teacher, french, assigned)
-            .order_by(Lesson.display_order, Lesson.id))
+                   eligible_author)
+            .order_by(Lesson.subject_id, Lesson.display_order, Lesson.id))
 
 
 def available(record_id):
@@ -104,7 +84,8 @@ def child_id():
 def child_lesson_json(lesson, status):
     """Listed field by field: no teacher, hospital, status or management dates."""
     return {"id": lesson.id, "title": lesson.title, "description": lesson.description,
-            "display_order": lesson.display_order, "progress_status": status}
+            "display_order": lesson.display_order, "progress_status": status,
+            "subject": {"id": lesson.subject.id, "name": lesson.subject.name}}
 
 
 def opened(record_id):

@@ -8,7 +8,7 @@ import Collage from '../components/Collage';
 import Exercise from '../components/Exercise';
 const features:Item[]=[[BookOpen,'Leçons de français','Des leçons courtes et adaptées au niveau de chaque élève, au primaire, au CEM et au lycée.'],[PencilLine,'Exercices et évaluations','L’enfant s’entraînera et comprendra ses erreurs tout de suite.'],[TrendingUp,'Suivi des progrès','Les équipes verront ce qui est acquis et ce qui reste à revoir.']];
 const benefits:Item[]=[[Clock,'À son rythme','Une séance peut s’arrêter pour un soin et reprendre plus tard.'],[Heart,'Garder confiance','Rester en lien avec le programme facilite le retour en classe.'],[Smile,'Apprendre avec plaisir','Des activités ludiques, prévues pour changer les idées.']];
-const steps=[['L’hôpital inscrit l’enfant','Il indique son cycle et son année scolaire.'],['Les enseignants sont affectés','L’administrateur définit leurs matières et leurs niveaux.'],['Les groupes sont formés','L’hôpital réunit les enfants de même niveau avec un enseignant.'],['Les leçons arrivent bientôt','Les activités d’apprentissage sont en préparation.']];
+const steps=[['L’hôpital inscrit l’enfant','Il indique son cycle et son année scolaire.'],['Les enseignants sont affectés','L’administrateur définit leur cycle et leur matière.'],['Les groupes sont formés','L’hôpital réunit les enfants de même niveau avec un enseignant.'],['Les leçons arrivent bientôt','Les activités d’apprentissage sont en préparation.']];
 const cycles=[['Primaire','1AP · 2AP · 3AP · 4AP · 5AP','bg-navy-soft'],['CEM','1AM · 2AM · 3AM · 4AM','bg-[#FFF0EC]'],['Lycée','1AS · 2AS · 3AS','bg-leaf-soft']];
 export default function Home(){return(<>
 <section className="dots relative overflow-hidden pb-6 pt-14 text-center">

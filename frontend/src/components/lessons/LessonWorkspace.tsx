@@ -2,7 +2,7 @@ import {ReactNode,useMemo,useState} from 'react';
 import {Link} from 'react-router-dom';
 import {ArrowLeft,CheckCircle2} from 'lucide-react';
 import {contentApi,ContentApi,LessonContent} from '../../api/lessonContent';
-import type {Lesson} from '../../api/lessons';
+import {FORMATS,Lesson} from '../../api/lessons';
 import {LoadFailed,useLoad} from '../../pages/hospital/groups/shared';
 import {useLeaveGuard} from '../../pages/hospital/children/useLeaveGuard';
 import {StatusBadge} from '../../pages/admin/lessons/shared';
@@ -22,7 +22,7 @@ type Props={
 function Editor({initial,client,editable,notice,publish}:Props&{initial:LessonContent;client:ContentApi}){
   const [content,setContent]=useState(initial);
   const [drafts,setDrafts]=useState(()=>toDrafts(initial.blocks));
-  const [tab,setTab]=useState<Tab>(editable?'content':'preview');
+  const [tab,setTab]=useState<Tab>(!editable?'preview':initial.lesson.content_format==='pdf'||initial.lesson.content_format==='video'?'resources':'content');
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [failure,setFailure]=useState('');
@@ -31,6 +31,9 @@ function Editor({initial,client,editable,notice,publish}:Props&{initial:LessonCo
   const dirty=editable&&JSON.stringify(blocks)!==JSON.stringify(toBlocks(toDrafts(content.blocks)));
   const {leave,stay}=useLeaveGuard(dirty);
   const {lesson}=content;
+  const format=lesson.content_format;
+  // PDF and video lessons have no written content.
+  const tabs=TABS.filter(([value])=>value!=='content'||!format||format==='text');
 
   async function save(){
     setBusy(true);setFailure('');setMessage('');
@@ -49,10 +52,11 @@ function Editor({initial,client,editable,notice,publish}:Props&{initial:LessonCo
         <div className="mt-2"><StatusBadge status={lesson.status}/></div></div>
       {publish&&lesson.status==='draft'&&editable&&<button type="button" className="btn disabled:opacity-60" disabled={dirty} onClick={()=>setPublishing(true)}>Publier</button>}
     </div>
+    {format&&<p className="text-sm">Format : {FORMATS[format]}</p>}
     {notice&&<p className="rounded-2xl bg-navy-soft px-4 py-3">{notice}</p>}
     {editable&&lesson.status==='published'&&<p className="rounded-2xl bg-navy-soft px-4 py-3">Cette leçon est publiée : vos enregistrements la modifient directement.</p>}
 
-    {editable&&<div role="group" aria-label="Sections de la leçon" className="flex rounded-full bg-navy-soft p-1 sm:w-fit">{TABS.map(([value,label])=>
+    {editable&&<div role="group" aria-label="Sections de la leçon" className="flex rounded-full bg-navy-soft p-1 sm:w-fit">{tabs.map(([value,label])=>
       <button key={value} type="button" aria-pressed={tab===value} onClick={()=>setTab(value)}
         className={`min-h-[2.5rem] flex-1 rounded-full px-5 font-semibold transition-colors ${tab===value?'bg-white text-navy-dark shadow-sm':'text-navy'}`}>{label}</button>)}</div>}
 
@@ -63,8 +67,9 @@ function Editor({initial,client,editable,notice,publish}:Props&{initial:LessonCo
       <button type="button" className="btn disabled:opacity-60" disabled={busy} onClick={save}>{busy?'Enregistrement…':'Enregistrer le contenu'}</button></div>}
 
     {tab==='content'?<ContentEditor drafts={drafts} onChange={setDrafts}/>
-    :tab==='resources'?<ResourceManager client={client} resources={content.resources} onChanged={resourcesChanged}/>
-    :<LessonView lesson={lesson} blocks={editable?blocks:content.blocks} resources={content.resources} load={client.file}/>}
+    :tab==='resources'?<ResourceManager client={client} format={format} resources={content.resources} onChanged={resourcesChanged}/>
+    :<LessonView lesson={lesson} blocks={editable?blocks:content.blocks} resources={content.resources} load={client.file}
+      emptyText={content.resources.length?'Le contenu de cette leçon se trouve dans les ressources ci-dessous.':undefined}/>}
 
     {publishing&&publish?.(lesson,()=>setPublishing(false),saved=>{
       setContent(current=>({...current,lesson:saved}));setPublishing(false);setMessage('La leçon a été publiée.')})}

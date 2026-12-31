@@ -4,7 +4,9 @@ import {getTeacher,Teacher} from '../../../api/teachers';
 import Modal,{secondaryButton} from '../../../components/admin/Modal';
 import StatusBadge from '../hospitals/StatusBadge';
 import {errorMessage} from './errors';
-import TeacherSubjects from '../assignments/TeacherSubjects';
+import {listTeacherTargets,teachingLabel} from '../../../api/teaching';
+import BySubject from '../../../components/teaching/BySubject';
+import {LoadFailed,useLoad} from '../../hospital/groups/shared';
 import {formatDate} from '../hospitals/format';
 
 export default function TeacherDetails({id,onClose,onEdit,onStatus}:{id:number;
@@ -21,8 +23,10 @@ export default function TeacherDetails({id,onClose,onEdit,onStatus}:{id:number;
     return()=>controller.abort();
   },[id,attempt]);
 
+  const targets=useLoad(signal=>listTeacherTargets(id,signal),`targets-${id}`);
+
   const sections:[string,[string,string][]][]=teacher?[
-    ['Enseignant',[['Établissement',teacher.hospital?teacher.hospital.institution_name+(teacher.hospital.is_active?'':' (désactivé)'):'Non affecté'],
+    ['Enseignant',[['Enseignement',teachingLabel(teacher)],['Établissement',teacher.hospital?teacher.hospital.institution_name+(teacher.hospital.is_active?'':' (désactivé)'):'Non affecté'],
       ['Spécialité',teacher.specialization??'Non renseignée']]],
     ['Compte',[['Adresse e-mail',teacher.user.email],['Créé le',formatDate(teacher.user.created_at)]]]]:[];
 
@@ -36,7 +40,13 @@ export default function TeacherDetails({id,onClose,onEdit,onStatus}:{id:number;
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">{rows.map(([term,value])=><div key={term} className="min-w-0">
           <dt className="text-sm text-slate-500">{term}</dt><dd className="break-words font-semibold text-navy-dark">{value}</dd></div>)}</dl>
       </section>)}
-      <TeacherSubjects teacherId={teacher.id}/>
+      <section className="mt-6">
+        <h3 className="border-b border-navy/10 pb-2">Matières et niveaux autorisés</h3>
+        <div className="mt-3">{targets.failure?<LoadFailed text="Impossible de charger les matières." retry={targets.reload}/>
+          :!targets.data?<p role="status">Chargement…</p>
+          :!targets.data.length?<p>Aucun pour le moment. Vérifiez le profil d’enseignement, l’état des comptes et les niveaux des matières.</p>
+          :<BySubject items={targets.data}/>}</div>
+      </section>
       <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-end">
         <button type="button" className={secondaryButton} onClick={()=>onStatus(teacher)}><Power aria-hidden size={18}/>{teacher.user.is_active?'Désactiver':'Activer'}</button>
         <button type="button" className="btn justify-center gap-2" onClick={()=>onEdit(teacher)}><Pencil aria-hidden size={18}/>Modifier</button>

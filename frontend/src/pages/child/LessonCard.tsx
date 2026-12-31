@@ -11,7 +11,8 @@ export default function LessonCard({lesson}:{lesson:ChildLesson}){
   const {search}=useLocation();
   return(<li className={`flex min-w-0 flex-col rounded-2xl rounded-l-md border border-l-[12px] border-navy/10 bg-white p-5 shadow-md shadow-navy/10 ${COVERS[lesson.id%COVERS.length]}`}>
     <ProgressBadge status={lesson.progress_status}/>
-    <h3 className="mt-3 [overflow-wrap:anywhere]">{lesson.title}</h3>
+    <p className="mt-3 text-sm font-semibold text-leaf-dark [overflow-wrap:anywhere]">{lesson.subject.name}</p>
+    <h3 className="mt-1 [overflow-wrap:anywhere]">{lesson.title}</h3>
     {lesson.description&&<p className="mt-2 line-clamp-3 [overflow-wrap:anywhere]">{lesson.description}</p>}
     <div className="mt-auto pt-5">
       <Link to={`${ROLES.CHILD.path}/lecons/${lesson.id}`} state={{from:search}} aria-label={`Ouvrir la leçon : ${lesson.title}`} className="btn w-full gap-2">

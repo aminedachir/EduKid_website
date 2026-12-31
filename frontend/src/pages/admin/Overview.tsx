@@ -14,7 +14,7 @@ export default function Overview(){
   return(<div className="grid gap-5 xl:grid-cols-3">
     <section className="flex items-center gap-5 rounded-[2.5rem] bg-navy p-6 text-white md:p-8 xl:col-span-3">
       <div className="min-w-0 flex-1"><h2 className="break-words !text-white">Bonjour, {user.full_name}</h2>
-        <p className="mt-2 max-w-xl">Votre espace pour administrer EduKid. D’autres outils de gestion arriveront dans les prochaines phases.</p></div>
+        <p className="mt-2 max-w-xl">Votre espace pour administrer EduKid.</p></div>
       <div className="hidden w-28 shrink-0 sm:block"><Mascot className="w-full"/></div>
     </section>
 

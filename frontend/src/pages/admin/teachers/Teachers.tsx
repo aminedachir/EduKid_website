@@ -8,6 +8,7 @@ import Mascot from '../../../components/Mascot';
 import StatusBadge from '../hospitals/StatusBadge';
 import TeacherDetails from './TeacherDetails';
 import TeacherForm from './TeacherForm';
+import {teachingLabel} from '../../../api/teaching';
 import StatusDialog from './StatusDialog';
 import {formatDate} from '../hospitals/format';
 
@@ -99,11 +100,12 @@ export default function Teachers(){
           <table className="w-full text-left">
             <caption className="sr-only">Liste des enseignants</caption>
             <thead className="border-b border-navy/10 text-sm text-slate-500"><tr>
-              {['Enseignant','E-mail','Établissement','Spécialité','État','Créé le','Actions'].map(title=><th key={title} scope="col" className="px-4 py-3 font-semibold">{title}</th>)}</tr></thead>
+              {['Enseignant','E-mail','Établissement','Enseignement','Spécialité','État','Créé le','Actions'].map(title=><th key={title} scope="col" className="px-4 py-3 font-semibold">{title}</th>)}</tr></thead>
             <tbody className="divide-y divide-navy/10">{data.items.map(teacher=><tr key={teacher.id} className="transition-colors hover:bg-navy-soft/40">
               <th scope="row" className="max-w-[16rem] break-words px-4 py-3 font-semibold text-navy-dark">{teacher.user.full_name}</th>
               <td className="max-w-[16rem] break-all px-4 py-3">{teacher.user.email}</td>
               <td className="max-w-[14rem] break-words px-4 py-3">{hospitalName(teacher)}</td>
+              <td className="max-w-[14rem] break-words px-4 py-3">{teachingLabel(teacher)}</td>
               <td className="max-w-[14rem] break-words px-4 py-3">{teacher.specialization??'—'}</td>
               <td className="px-4 py-3"><StatusBadge active={teacher.user.is_active}/></td>
               <td className="px-4 py-3">{formatDate(teacher.user.created_at)}</td>
@@ -114,7 +116,7 @@ export default function Teachers(){
         <ul className="grid gap-4 md:grid-cols-2 xl:hidden">{data.items.map(teacher=><li key={teacher.id} className={`${panel} flex min-w-0 flex-col p-5`}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h2 className="min-w-0 flex-1 break-words !text-lg">{teacher.user.full_name}</h2><StatusBadge active={teacher.user.is_active}/></div>
-          <dl className="mt-3 grid gap-1 text-sm">{([['E-mail',teacher.user.email],['Établissement',hospitalName(teacher)],['Spécialité',teacher.specialization],
+          <dl className="mt-3 grid gap-1 text-sm">{([['E-mail',teacher.user.email],['Établissement',hospitalName(teacher)],['Enseignement',teachingLabel(teacher)],['Spécialité',teacher.specialization],
             ['Créé le',formatDate(teacher.user.created_at)]] as const).filter(([,value])=>value).map(([term,value])=>
             <div key={term} className="flex gap-2"><dt className="shrink-0 text-slate-500">{term}</dt><dd className="min-w-0 flex-1 break-words text-right font-semibold text-navy-dark [overflow-wrap:anywhere]">{value}</dd></div>)}</dl>
           <div className="mt-auto flex justify-end pt-3">{actions(teacher)}</div>
