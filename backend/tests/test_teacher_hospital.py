@@ -51,7 +51,8 @@ def world(client):
 
 def body(email, hospital_id, **extra):
     return {"full_name": "Prof", "email": email, "specialization": None,
-            "hospital_id": hospital_id, **extra}
+            "hospital_id": hospital_id,
+            "teaching_cycle": "PRIMAIRE", "teacher_category": "GENERAL", **extra}
 
 
 def create(client, world, email, hospital="north"):
@@ -148,7 +149,9 @@ def test_teacher_reads_own_profile_and_cannot_change_it(client, world):
     response = client.get(ME, query_string={"hospital_id": world["south"]}, headers=headers)
     assert response.headers["Cache-Control"] == "no-store"
     assert set(response.json) == {"full_name", "email", "is_active", "created_at",
-                                  "specialization", "hospital"}
+                                  "specialization", "hospital", "teaching_cycle",
+                                  "teacher_category", "teaching_subject_id",
+                                  "teaching_subject"}
     assert response.json["hospital"]["id"] == world["north"]
 
     change = body("t@example.test", world["south"], role="ADMIN")
@@ -177,7 +180,9 @@ def test_hospital_sees_only_its_own_teachers(client, world):
     assert listed["total"] == 1
     assert listed["items"] == [{"id": mine["id"], "full_name": "Prof",
                                 "email": "north.prof@example.test",
-                                "specialization": None, "is_active": True}]
+                                "specialization": None, "is_active": True,
+                                "teaching_cycle": "PRIMAIRE", "teacher_category": "GENERAL",
+                                "teaching_subject_id": None, "teaching_subject": None}]
     assert client.get(OWN, query_string={"q": "south"}, headers=world["as_north"]).json["total"] == 0
     assert client.get(f"{OWN}/{mine['id']}", headers=world["as_north"]).status_code == 200
     assert client.get(f"{OWN}/{theirs['id']}", headers=world["as_north"]).status_code == 404

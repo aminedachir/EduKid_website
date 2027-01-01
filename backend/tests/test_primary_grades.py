@@ -2,8 +2,8 @@
 import pytest
 
 from app.extensions import db
-from app.models import ChildProfile, StudyGroup, SubjectLevel, TeacherSubjectAssignment
-from test_assignments import ADMIN, HOSPITAL, TEACHER, add, data, level, listed  # noqa: F401
+from app.models import ChildProfile, StudyGroup
+from test_assignments import data, level, lesson, qualify, refused, targets  # noqa: F401
 from test_groups import API, CHILDREN, GROUPS, assign, auth, body, client, make, world  # noqa: F401
 
 SUBJECTS = f"{API}/admin/subjects"
@@ -17,15 +17,12 @@ def test_admin_hospital_and_teacher_workflow(client, data, grade):  # noqa: F811
     made = client.post(SUBJECTS, headers=admin, json={
         "name": "Arabe", "description": None, "levels": [level("PRIMAIRE", grade)]})
     assert made.status_code == 201, made.json
-    response = add(client, data, subject="french", levels=[("PRIMAIRE", 3)])
-    assert response.status_code == 201, response.json
-    response = client.post(ADMIN, headers=admin, json={
-        "teacher_id": data["ali"], "subject_id": made.json["id"],
-        "levels": [level("PRIMAIRE", grade)]})
-    assert response.status_code == 201, response.json
-    assignment = response.json["items"][0]["id"]
-    assert client.put(f"{ADMIN}/{assignment}", headers=admin, json={
-        "subject_id": made.json["id"], **level("PRIMAIRE", grade)}).status_code == 200
+    data["arabic"] = made.json["id"]
+    qualify(data, category="GENERAL")
+    assert ("Arabe", "PRIMAIRE", grade) in targets(client, teacher)
+    written = lesson(client, data, subject="arabic", grade=grade)
+    assert written.status_code == 201, written.json
+    refused(lesson(client, data, subject="french", grade=grade), 400, "level_unsupported")
 
     child = client.post(CHILDREN, headers=hospital, json={
         "full_name": "Petit", "username": "petit", "school_cycle": "PRIMAIRE",
@@ -41,9 +38,6 @@ def test_admin_hospital_and_teacher_workflow(client, data, grade):  # noqa: F811
     seen = client.get(f"{API}/teacher/groups/{group}", headers=teacher)
     assert seen.status_code == 200, seen.json
     assert "Petit" in seen.get_data(as_text=True)
-    # The teacher sees every own assignment, the new one included.
-    assert {x["school_grade"] for x in listed(client, teacher, TEACHER)} == {grade, 3}
-    assert len(listed(client, hospital, HOSPITAL, cycle="PRIMAIRE", grade=grade)) == 1
     found = client.get(f"{CHILDREN}?cycle=PRIMAIRE&grade={grade}", headers=hospital).json
     assert found["total"] == 1
 
@@ -62,17 +56,12 @@ def test_records_saved_earlier_are_usable_without_copies(client, data):  # noqa:
     child.school_grade = 2
     group = StudyGroup(hospital_id=child.hospital_id, teacher_id=data["ali"], name="Ancien",
                        name_key="ancien", school_cycle="PRIMAIRE", school_grade=2)
-    db.session.add_all([
-        group, SubjectLevel(subject_id=data["french"], school_cycle="PRIMAIRE", school_grade=2),
-        TeacherSubjectAssignment(teacher_id=data["ali"], subject_id=data["french"],
-                                 school_cycle="PRIMAIRE", school_grade=2)])
+    db.session.add(group)
     db.session.commit()
     group_id = group.id
-    counts = (ChildProfile.query.count(), StudyGroup.query.count(),
-              TeacherSubjectAssignment.query.count())
+    counts = (ChildProfile.query.count(), StudyGroup.query.count())
 
     assert assign(client, data, "amine", group_id).status_code == 200
     assert client.put(f"{GROUPS}/{group_id}", headers=data["as_north"],
                       json=body(data, name="Ancien B", grade=2)).status_code == 200
-    assert (ChildProfile.query.count(), StudyGroup.query.count(),
-            TeacherSubjectAssignment.query.count()) == counts
+    assert (ChildProfile.query.count(), StudyGroup.query.count()) == counts

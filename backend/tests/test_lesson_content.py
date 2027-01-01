@@ -9,7 +9,7 @@ from app.api import lesson_content
 from app.extensions import db
 from app.models import Lesson, LessonResource
 from conftest import MIGRATIONS
-from test_assignments import data, ok, refused  # noqa: F401
+from test_assignments import data, qualify, refused  # noqa: F401
 from test_groups import auth, client, world  # noqa: F401
 from test_lessons import ADMIN, TEACHER, ali, edit, made  # noqa: F401
 from test_migration import old_app, safe_upgrade  # noqa: F401
@@ -124,7 +124,7 @@ def test_unsafe_links_are_refused(client, ali, lesson, url):  # noqa: F811
 def test_nobody_else_reaches_content_or_files(client, data, ali, lesson):  # noqa: F811
     url = f"{TEACHER}/{lesson['id']}"
     resource = upload(client, url, ali).json["resources"][0]["id"]
-    ok(client, data, teacher="bea")
+    qualify(data, "bea")
     bea = auth(client, email="bea@example.test")
     mine = made(client, bea, data)
     paths = (("get", "/content"), ("put", "/content"), ("post", "/resources"),
@@ -156,8 +156,7 @@ def test_archived_and_unassigned_lessons_are_read_only(client, data, ali, lesson
         assert client.get(f"{base}/content", headers=headers).json["blocks"] == BLOCKS
         assert client.get(f"{base}/resources/{resource}/file", headers=headers).data == PDF
 
-    db.session.execute(text("DELETE FROM teacher_subject_assignments"))
-    db.session.commit()
+    qualify(data, category="ENGLISH")
     refuses(url, ali, 403, "not_assigned")
     client.post(f"{ADMIN}/{lesson['id']}/archive", headers=data["as_admin"])
     refuses(f"{ADMIN}/{lesson['id']}", data["as_admin"], 409, "lesson_archived")
@@ -165,7 +164,7 @@ def test_archived_and_unassigned_lessons_are_read_only(client, data, ali, lesson
 
 def test_admin_status_changes_and_statistics(client, data, ali, lesson):  # noqa: F811
     admin, url = data["as_admin"], f"{ADMIN}/{lesson['id']}"
-    made(client, ali, data, school_cycle="CEM", school_grade=1)
+    made(client, ali, data, school_grade=4)
 
     def status(action):
         response = client.post(f"{url}/{action}", headers=admin)
@@ -183,7 +182,7 @@ def test_admin_status_changes_and_statistics(client, data, ali, lesson):  # noqa
     found = client.get(f"{ADMIN}/statistics", headers=admin).json
     assert found["totals"] == {"total": 2, "draft": 1, "published": 1, "archived": 0}
     assert [(g["school_cycle"], g["total"]) for g in found["groups"]] == [
-        ("PRIMAIRE", 1), ("CEM", 1)]
+        ("PRIMAIRE", 1), ("PRIMAIRE", 1)]
     hospital = client.get(url, headers=admin).json["hospital"]["id"]
     for wanted, total in ((hospital, 2), (hospital + 1000, 0)):
         listed = client.get(ADMIN, headers=admin, query_string={"hospital_id": wanted}).json

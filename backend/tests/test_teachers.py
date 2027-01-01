@@ -43,7 +43,8 @@ def admin(client):
 
 def payload(name, email, specialization=None):
     return {"full_name": name, "email": email, "specialization": specialization,
-            "temporary_password": PASSWORD, "hospital_id": HOSPITAL}
+            "temporary_password": PASSWORD, "hospital_id": HOSPITAL,
+            "teaching_cycle": "PRIMAIRE", "teacher_category": "GENERAL"}
 
 
 def create(client, admin, name, email):
@@ -111,7 +112,8 @@ def test_missing_teacher_and_taken_email(client, admin, three):
     assert (missing.status_code, missing.json["error"]) == (404, "not_found")
     taken = client.put(f"{URL}/{three[0]['id']}", headers=admin,
                        json={"full_name": "X", "email": "KARIM@school.test",
-                             "hospital_id": HOSPITAL})
+                             "hospital_id": HOSPITAL,
+                             "teaching_cycle": "PRIMAIRE", "teacher_category": "GENERAL"})
     assert (taken.status_code, taken.json["error"]) == (409, "email_taken")
 
 

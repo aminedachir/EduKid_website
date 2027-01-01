@@ -242,7 +242,8 @@ def test_admin_cannot_move_a_teacher_with_groups(client, world):
     group = make(client, world)
     url = f"{API}/admin/teachers/{world['ali']}"
     change = {"full_name": "Ali", "email": "ali@example.test", "specialization": None,
-              "hospital_id": world["south"]}
+              "hospital_id": world["south"],
+              "teaching_cycle": "PRIMAIRE", "teacher_category": "GENERAL"}
     response = client.put(url, headers=world["as_admin"], json=change)
     assert code(response) == (409, "teacher_has_groups")
     assert client.put(url, headers=world["as_admin"],

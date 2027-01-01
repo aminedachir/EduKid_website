@@ -56,10 +56,13 @@ def child(client, headers, name, grade=2):
     return create(client, headers, "/hospital/children", child_body(name, school_grade=grade))
 
 
+TEACHING = {"teaching_cycle": "PRIMAIRE", "teacher_category": "GENERAL"}
+
+
 def teacher_body(client, admin, name, **extra):
     """A teacher needs a hospital: create one for this teacher."""
     record, _ = hospital(client, admin, f"{name}-chu")
-    return body(name, hospital_id=record["id"], **extra)
+    return body(name, hospital_id=record["id"], **{**TEACHING, **extra})
 
 
 def assert_error(response, status, code):
@@ -71,7 +74,7 @@ def assert_error(response, status, code):
     ("teachers", {"specialization": "French"}, "TEACHER")])
 def test_admin_manages_hospitals_and_teachers(client, admin, kind, fields, role):
     if kind == "teachers":
-        fields = {**fields, "hospital_id": hospital(client, admin, "chu")[0]["id"]}
+        fields = {**fields, **TEACHING, "hospital_id": hospital(client, admin, "chu")[0]["id"]}
     record = create(client, admin, f"/admin/{kind}", body("one", **fields))
     assert record["user"]["role"] == role and record["user"]["is_active"]
     stored = db.session.get(User, record["user"]["id"])
@@ -179,7 +182,7 @@ def test_bad_requests(client, admin):
 def test_duplicate_emails(client, admin):
     record, headers = hospital(client, admin, "h1")
     create(client, admin, "/admin/teachers", teacher_body(client, admin, "kid"))
-    duplicate = body("x", email=" KID@example.test ", hospital_id=record["id"])
+    duplicate = body("x", email=" KID@example.test ", hospital_id=record["id"], **TEACHING)
     assert_error(client.post(f"{API}/admin/teachers", json=duplicate, headers=admin),
                  409, "email_taken")
     change = {"full_name": "H", "email": "kid@example.test", "institution_name": "H"}
@@ -194,7 +197,8 @@ def test_permissions(app, client, admin):
     users = {"HOSPITAL": hospital_headers,
              "TEACHER": auth(client, "teacher@example.test"),
              "CHILD": auth(client, "kid")}
-    routes = [(m, r.rule.replace(f"<int(max=2147483647):record_id>", "1"))
+    routes = [(m, r.rule.replace(f"<int(max=2147483647):record_id>", "1")
+               .replace("<int(max=2147483647):resource_id>", "1"))
               for r in app.url_map.iter_rules() for m in r.methods - {"HEAD", "OPTIONS"}
               if r.rule.startswith((f"{API}/admin", f"{API}/hospital"))]
     assert len(routes) >= 20

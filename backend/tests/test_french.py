@@ -1,5 +1,6 @@
 """The French subject configured by the migrations."""
 import pytest
+from sqlalchemy import text
 from flask_migrate import downgrade, stamp, upgrade
 
 from app.extensions import db
@@ -14,10 +15,17 @@ REQUIRED = safe_upgrade.FRENCH_LEVELS
 
 
 def snapshot():
-    db.session.expire_all()
-    found = {s.name: (s.id, s.name_key, s.description, s.is_active, s.created_at, s.updated_at,
-                      sorted((x.school_cycle, x.school_grade) for x in s.levels))
-             for s in db.session.query(Subject)}
+    """Read with SQL: the tests below also look at schemas older than the models."""
+    found = {}
+    for row in db.session.execute(text(
+            "SELECT id, name, name_key, description, is_active, created_at, updated_at "
+            "FROM subjects")):
+        levels = db.session.execute(text(
+            "SELECT school_cycle, school_grade FROM subject_levels WHERE subject_id = :id"),
+            {"id": row.id})
+        found[row.name] = (row.id, row.name_key, row.description, bool(row.is_active),
+                           row.created_at, row.updated_at,
+                           sorted(tuple(level) for level in levels))
     db.session.commit()
     db.session.remove()
     return found
@@ -112,12 +120,15 @@ def test_admin_manages_french_like_any_subject(client, admin):  # noqa: F811
     item, = client.get(URL, headers=admin).json["items"]
     assert item["name"] == "French"
     url = f"{URL}/{item['id']}"
-    changed = client.put(url, headers=admin, json={
+    too_early = client.put(url, headers=admin, json={
         "name": "Français", "description": "Langue",
-        "levels": item["levels"][1:] + [{"school_cycle": "PRIMAIRE", "school_grade": 1}]})
+        "levels": item["levels"] + [{"school_cycle": "PRIMAIRE", "school_grade": 1}]})
+    assert_error(too_early, 400, "language_level")
+    changed = client.put(url, headers=admin, json={
+        "name": "Français", "description": "Langue", "levels": item["levels"][1:]})
     assert changed.status_code == 200, changed.json
     assert (changed.json["name"], changed.json["description"]) == ("Français", "Langue")
-    assert len(changed.json["levels"]) == 10
+    assert len(changed.json["levels"]) == 9
     for active in (False, True):
         response = client.patch(f"{url}/status", json={"is_active": active}, headers=admin)
         assert response.json["is_active"] is active

@@ -3,8 +3,8 @@ import re
 
 from app.extensions import db
 from app.models import TeacherProfile
-from test_assignments import (ADMIN, HOSPITAL, TEACHER, data, listed, ok, refused,  # noqa: F401
-                              set_active, user_of)
+from test_assignments import (TARGETS, TEACHERS, data, lesson, qualify, refused,  # noqa: F401
+                              set_active, targets, teacher_body, user_of)
 from test_groups import API, auth, client, world  # noqa: F401
 
 PREFIXES = {"admin": "ADMIN", "hospital": "HOSPITAL", "teacher": "TEACHER"}
@@ -37,27 +37,30 @@ def test_admin_hospital_and_teacher_routes_are_closed_to_others(app, client, dat
 
 
 def test_the_three_roles_follow_one_assignment(client, data):  # noqa: F811
-    made = ok(client, data, levels=[("PRIMAIRE", 3), ("CEM", 1)])
+    """Admin qualifies, the teacher writes and publishes, the hospital's children read."""
+    qualify(data)
     teacher = auth(client, email="ali@example.test")
     hospital = auth(client, email="north@example.test")
     other = auth(client, email="south@example.test")
+    child = auth(client, username="amine")  # 3AP, north, in no group
 
-    assert len(listed(client, teacher, TEACHER)) == 2
-    assert len(listed(client, hospital, HOSPITAL, teacher_id=data["ali"])) == 2
-    assert listed(client, other, HOSPITAL, teacher_id=data["ali"]) == []
+    made = lesson(client, data, headers=data["as_admin"])
+    assert made.status_code == 201, made.json
+    url = f"{API}/teacher/lessons/{made.json['id']}"
+    assert client.get(f"{API}/child/lessons", headers=child).json["total"] == 0  # draft
+    assert client.post(f"{url}/publish", headers=teacher).status_code == 200
+    assert client.get(f"{API}/child/lessons", headers=child).json["total"] == 1
+
     found = client.get(f"{API}/hospital/teachers", headers=other).json["items"]
     assert data["ali"] not in [item["id"] for item in found]
     refused(client.get(f"{API}/hospital/teachers/{data['ali']}", headers=other), 404, "not_found")
 
-    response = client.put(f"{ADMIN}/{made[0]['id']}", headers=data["as_admin"], json={
-        "subject_id": data["maths"], "school_cycle": "PRIMAIRE", "school_grade": 5})
-    assert response.status_code == 200, response.json
-    assert {x["subject"]["name"] for x in listed(client, teacher, TEACHER)} == {"Langue A", "Maths"}
-    assert client.delete(f"{ADMIN}/{made[1]['id']}", headers=data["as_admin"]).status_code == 204
-    assert len(listed(client, hospital, HOSPITAL, teacher_id=data["ali"])) == 1
+    changed = client.put(f"{TEACHERS}/{data['ali']}", headers=data["as_admin"],
+                         json=teacher_body(data, teacher_category="ENGLISH"))
+    assert changed.status_code == 200, changed.json
+    assert targets(client, teacher) == []
+    assert client.get(f"{API}/child/lessons", headers=child).json["total"] == 0
 
     # A token issued before a deactivation stops working at once.
     set_active(user_of(TeacherProfile, data["ali"]), False)
-    assert client.get(TEACHER, headers=teacher).status_code == 401
-    assert listed(client, hospital, HOSPITAL,
-                  teacher_id=data["ali"])[0]["issues"] == ["teacher_inactive"]
+    assert client.get(TARGETS, headers=teacher).status_code == 401

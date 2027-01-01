@@ -3,8 +3,9 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models import Lesson, TeacherProfile, TeacherSubjectAssignment
-from test_assignments import data, ok, refused, set_active, user_of  # noqa: F401
+from app.models import Lesson, TeacherProfile
+from test_assignments import (data, qualify, refused, set_active, teacher_body,  # noqa: F401
+                              user_of)
 from test_group_concurrency import BLOCKED, Request, paused
 from test_groups import API, auth, client, world  # noqa: F401
 
@@ -14,8 +15,8 @@ ADMIN = f"{API}/admin/lessons"
 
 @pytest.fixture
 def ali(client, data):  # noqa: F811
-    """ali teaches french at 3AP and 1AM; bea (same hospital) is assigned nothing."""
-    ok(client, data, levels=[("PRIMAIRE", 3), ("CEM", 1)])
+    """ali teaches primary French; bea (same hospital) has no qualification."""
+    qualify(data)
     return auth(client, email="ali@example.test")
 
 
@@ -41,7 +42,7 @@ def test_create_read_update_and_order(client, data, ali):  # noqa: F811
     assert first["created_at"].endswith("Z") and first["updated_at"].endswith("Z")
     second = made(client, ali, data, title="Être et avoir", description=None)
     assert second["display_order"] == 1
-    assert made(client, ali, data, school_cycle="CEM", school_grade=1)["display_order"] == 0
+    assert made(client, ali, data, school_grade=4)["display_order"] == 0
 
     url = f"{TEACHER}/{first['id']}"
     assert client.get(url, headers=ali).json == first
@@ -54,9 +55,10 @@ def test_create_read_update_and_order(client, data, ali):  # noqa: F811
         assert response.status_code == 200, response.json
         return [item["title"] for item in response.json["items"]]
 
-    assert titles(cycle="PRIMAIRE") == ["Être et avoir", "Nouveau"]
+    assert titles(cycle="PRIMAIRE") == ["Être et avoir", "Nouveau", "Les articles"]
+    assert titles(cycle="CEM") == []
     assert titles(q="etre") == ["Être et avoir"]
-    assert titles(grade=1) == ["Les articles"]
+    assert titles(grade=4) == ["Les articles"]
     assert titles(status="published") == []
     assert client.get(TEACHER, headers=ali, query_string={"per_page": 1}).json["total"] == 3
 
@@ -83,28 +85,29 @@ def test_bad_queries_and_missing_lessons(client, data, ali):  # noqa: F811
 
 
 def test_only_assigned_subjects_and_levels(client, data, ali):  # noqa: F811
-    for change in ({"school_grade": 4}, {"subject_id": data["maths"]}):
+    refused(client.post(TEACHER, headers=ali, json=body(data, school_grade=2)),
+            400, "level_unsupported")
+    for change in ({"school_cycle": "CEM", "school_grade": 1},
+                   {"subject_id": data["maths"]}):
         refused(client.post(TEACHER, headers=ali, json=body(data, **change)), 403, "not_assigned")
     lesson = made(client, ali, data)
     refused(client.put(f"{TEACHER}/{lesson['id']}", headers=ali,
-                       json=edit(data, school_grade=4)), 403, "not_assigned")
+                       json=edit(data, school_grade=2)), 400, "level_unsupported")
     assert client.get(f"{TEACHER}/{lesson['id']}", headers=ali).json == lesson
 
 
 def test_removed_assignment_leaves_the_teacher_read_only(client, data, ali):  # noqa: F811
     lesson = made(client, ali, data)
     url = f"{TEACHER}/{lesson['id']}"
-    TeacherSubjectAssignment.query.filter_by(school_cycle="PRIMAIRE").delete()
-    db.session.commit()
+    qualify(data, category="ENGLISH")
     assert client.get(url, headers=ali).status_code == 200
     refused(client.put(url, headers=ali, json=edit(data)), 403, "not_assigned")
-    # Moving it to a level still held is refused too.
-    refused(client.put(url, headers=ali, json=edit(data, school_cycle="CEM", school_grade=1)),
-            403, "not_assigned")
+    refused(client.put(url, headers=ali, json=edit(data, school_grade=4)), 403, "not_assigned")
     refused(client.post(f"{url}/publish", headers=ali), 403, "not_assigned")
-    refused(client.post(f"{url}/archive", headers=ali), 403, "not_assigned")
     refused(client.post(f"{ADMIN}/{lesson['id']}/publish", headers=data["as_admin"]),
             403, "not_assigned")
+    # Withdrawing one's own lesson stays possible.
+    assert client.post(f"{url}/archive", headers=ali).json["status"] == "archived"
     response = client.post(f"{ADMIN}/{lesson['id']}/archive", headers=data["as_admin"])
     assert response.json["status"] == "archived"
 
@@ -129,7 +132,7 @@ def test_status_only_moves_forward(client, data, ali):  # noqa: F811
 
 def test_other_teachers_and_roles(client, data, ali):  # noqa: F811
     lesson = made(client, ali, data)
-    ok(client, data, teacher="bea")  # same subject, level and hospital
+    qualify(data, "bea")  # same subject, level and hospital
     bea = auth(client, email="bea@example.test")
     assert client.get(TEACHER, headers=bea).json["items"] == []
     for method, path in (("get", ""), ("put", ""), ("post", "/publish"), ("post", "/archive")):
@@ -189,21 +192,22 @@ def test_database_refuses_bad_rows(client, data, ali):  # noqa: F811
 
 
 def test_removing_an_assignment_waits_for_a_lesson_being_saved(app, client, data, ali):  # noqa: F811
-    assignment = TeacherSubjectAssignment.query.filter_by(school_cycle="PRIMAIRE").one().id
-    payload = body(data)
-    admin = data["as_admin"]
+    """Now: a change of the teacher's qualification waits for the lesson being saved."""
+    payload, admin = body(data), data["as_admin"]
+    url = f"{API}/admin/teachers/{data['ali']}"
+    change = teacher_body(data, teacher_category="ENGLISH")
 
     def save(http):
         return http.post(TEACHER, headers=ali, json=payload)
 
-    def remove(http):
-        return http.delete(f"{API}/admin/assignments/{assignment}", headers=admin)
+    def requalify(http):
+        return http.put(url, headers=admin, json=change)
 
     db.session.rollback()  # keep no transaction open in the test's own session
     with paused(app, save, "commit") as (first, release):
-        other = Request(app, remove)
+        other = Request(app, requalify)
         other.join(BLOCKED)
-        assert other.is_alive(), "the removal did not wait"
+        assert other.is_alive(), "the change did not wait"
         release.set()
     assert first.result().status_code == 201
-    assert other.result().status_code == 204
+    assert other.result().status_code == 200

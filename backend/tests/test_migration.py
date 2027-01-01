@@ -82,12 +82,23 @@ def without_username(data):
             for t, rs in data.items()}
 
 
+TEACHING = ("teaching_cycle", "teacher_category", "teaching_subject_id")
+
+
+def without_teaching(data):
+    """Drops the teaching columns, checking that the upgrade left them empty."""
+    for row in data["teacher_profiles"]:
+        assert all(row.get(column) is None for column in TEACHING)
+    return {**data, "teacher_profiles": [
+        {k: v for k, v in row.items() if k not in TEACHING} for row in data["teacher_profiles"]]}
+
+
 def test_upgrade_preserves_everything(old_app):
     before = rows()
     upgrade(directory=MIGRATIONS)
     after = rows()
     assert revision() == NEW
-    assert without_username(after) == before
+    assert without_username(without_teaching(after)) == before
     assert [u["username"] for u in after["users"]] == [None, None, None, None, "child5", "child6"]
     if db.engine.dialect.name == "sqlite":
         assert db.session.execute(text("PRAGMA foreign_key_check")).all() == []
@@ -151,7 +162,7 @@ def test_safe_upgrade_from_the_previous_release(old_app):
 
     safe_upgrade.run(path, apply=True)
     assert safe_upgrade.revision(path) == NEW
-    assert without_username(rows()) == without_username(before)
+    assert without_username(without_teaching(rows())) == without_username(before)
     assert safe_upgrade.snapshot(path)["platform_settings"] == []
 
 
@@ -217,7 +228,7 @@ def test_safe_upgrade_from_phase_4(old_app, capsys):
 
     safe_upgrade.run(path, apply=True)
     assert safe_upgrade.revision(path) == NEW
-    assert without_username(rows()) == without_username(before)
+    assert without_username(without_teaching(rows())) == without_username(before)
     assert "1 teacher(s) without a hospital" in capsys.readouterr().out
 
 
@@ -257,7 +268,7 @@ def test_safe_upgrade_from_phase_5_2(old_app):
     safe_upgrade.run(path, apply=True)
     assert safe_upgrade.revision(path) == NEW
     after = rows()
-    assert without_username(after) == without_username(before)
+    assert without_username(without_teaching(after)) == without_username(before)
     assert [c["group_id"] for c in after["child_profiles"]] == [None, None]
     assert safe_upgrade.snapshot(path)["study_groups"] == []
 
@@ -297,7 +308,7 @@ def test_safe_upgrade_from_phase_5_3(old_app):
 
     safe_upgrade.run(path, apply=True)
     assert safe_upgrade.revision(path) == NEW
-    assert rows() == before
+    assert without_teaching(rows()) == before
     assert_only_french(path)
 
 
@@ -324,7 +335,7 @@ def test_french_upgrade_of_a_populated_database(old_app):
     else:
         upgrade(directory=MIGRATIONS)
     assert revision() == NEW
-    assert rows() == before
+    assert without_teaching(rows()) == before
     assert db.session.execute(text(
         "SELECT name FROM subjects ORDER BY name")).scalars().all() == ["French", "S"]
     assert db.session.execute(text(
@@ -377,7 +388,7 @@ def test_assignments_upgrade_keeps_edited_french_and_downgrade_keeps_assignments
     else:
         upgrade(directory=MIGRATIONS)
     assert revision() == NEW
-    assert rows() == before
+    assert without_teaching(rows()) == before
     assert db.session.scalar(text("SELECT name FROM subjects")) == "Langue"
     assert db.session.scalar(text("SELECT count(*) FROM subject_levels")) == 7
     assert db.session.scalar(text("SELECT count(*) FROM teacher_subject_assignments")) == 0
@@ -410,7 +421,7 @@ def test_upgrade_to_lessons_leaves_an_edited_french_alone(old_app):
     else:
         upgrade(directory=MIGRATIONS)
     assert revision() == NEW
-    assert rows() == before
+    assert without_teaching(rows()) == before
     assert db.session.scalar(text("SELECT name FROM subjects")) == "Langue"
     assert db.session.scalar(text("SELECT count(*) FROM subject_levels")) == 7
     assert db.session.scalar(text("SELECT count(*) FROM lessons")) == 0

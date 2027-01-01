@@ -171,7 +171,9 @@ def test_requires_authentication(client, admin):  # noqa: F811
 def test_other_roles_are_refused(client, admin):  # noqa: F811
     made = add(client, admin)
     hospital_record, hospital_headers = hospital(client, admin, "h")
-    create(client, admin, "/admin/teachers", body("t", hospital_id=hospital_record["id"]))
+    create(client, admin, "/admin/teachers", body("t", hospital_id=hospital_record["id"],
+                                               teaching_cycle="PRIMAIRE",
+                                               teacher_category="GENERAL"))
     child(client, hospital_headers, "kid")
     for who in (hospital_headers, auth(client, "t@example.test"), auth(client, "kid")):
         assert [r.status_code for r in calls(client, who, made["id"])] == [403] * 5
